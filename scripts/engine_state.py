@@ -143,6 +143,7 @@ def load_config(root: Path | None = None) -> dict:
 def default_state() -> dict:
     state = {engine: dict(DEFAULT_ENGINE) for engine in ENGINES}
     state["supercritical_efforts"] = {}
+    state["openrouter_approvals"] = {}  # task id -> UTC time of the owner's yes
     return state
 
 
@@ -167,8 +168,9 @@ def load_state(root: Path | None = None) -> dict:
         for engine in ENGINES:
             if isinstance(saved.get(engine), dict):
                 state[engine].update(saved[engine])
-        if isinstance(saved.get("supercritical_efforts"), dict):
-            state["supercritical_efforts"] = saved["supercritical_efforts"]
+        for key in ("supercritical_efforts", "openrouter_approvals"):
+            if isinstance(saved.get(key), dict):
+                state[key] = saved[key]
     return state
 
 
@@ -441,6 +443,9 @@ def build_parser() -> argparse.ArgumentParser:
     effort_p = sub.add_parser("set-effort", help="record the effort chosen for a supercritical task")
     effort_p.add_argument("--task-id", required=True)
     effort_p.add_argument("--effort", choices=EFFORTS, required=True)
+
+    sub.add_parser("approve-openrouter", help="record the owner's yes to OpenRouter for one task").add_argument(
+        "--task-id", required=True)
     return parser
 
 
@@ -464,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    if args.command == "set-effort" and not TASK_ID_RE.match(args.task_id):
+    if args.command in ("set-effort", "approve-openrouter") and not TASK_ID_RE.match(args.task_id):
         print("error: --task-id must match [A-Za-z0-9._-]{1,64}", file=sys.stderr)
         return 2
     if args.command == "config":
@@ -493,6 +498,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd_record_result(state, args)
         elif args.command == "set-effort":
             state["supercritical_efforts"][args.task_id] = args.effort
+        elif args.command == "approve-openrouter":
+            state["openrouter_approvals"][args.task_id] = now_iso()
         save_state(state)
     print(json.dumps(state, indent=2))
     return 0
