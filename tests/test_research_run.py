@@ -154,7 +154,11 @@ def test_research_routes_to_the_cheapest_available_engine(write_config, monkeypa
     config = load_config()
     healthy = route("research", "standard", config, state())
     assert (healthy["engine"], healthy["canonical_model"]) == ("claude", "haiku")
-    limited = route("research", "standard", config, state(claude="limited", codex="limited"))
+    out = state(claude="limited", codex="limited")
+    offered = route("research", "standard", config, out, task_key="t1")
+    assert (offered["engine"], offered["openrouter_offer"]["model"]) == ("none", "perplexity/sonar")
+    out["openrouter_approvals"] = {"t1": "x"}  # paid search only after the owner's yes
+    limited = route("research", "standard", config, out, task_key="t1")
     assert (limited["engine"], limited["model"]) == ("openrouter", "perplexity/sonar")
     assert route("research", "trivial", config, state())["engine"] == "none"
 
