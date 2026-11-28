@@ -53,7 +53,8 @@ def decider_route(config: dict, state: dict) -> dict:
         raise Fallback("OpenRouter budget is spent")
     if "decider" not in config["routing"]:
         raise Fallback("the config has no routing.decider row")
-    picked = route("decider", "standard", config, state, exclude=("claude", "codex"))
+    # The owner's standing yes for the decider (2026-11-28): no per-task OpenRouter approval needed.
+    picked = route("decider", "standard", config, state, exclude=("claude", "codex"), allow_openrouter=True)
     if picked["engine"] != "openrouter":
         raise Fallback("no decider model is available on OpenRouter")
     return picked
