@@ -23,6 +23,8 @@ import argparse
 import hashlib
 import json
 import sys
+import time
+from datetime import datetime
 
 import model_map
 from engine_state import ENGINES, ConfigError, effective_status, engine_enabled, load_config, load_synced_state
@@ -31,6 +33,7 @@ DEFAULT_BALANCED = ("standard", "complex")
 
 
 SUBSCRIPTIONS = ("claude", "codex")
+APPROVAL_HOURS = 12  # one working stretch of a task; a reused task id never inherits an old yes
 SIMILAR_POINTS = 3  # a reviewer this close to the implementer counts as similar
 
 
@@ -76,6 +79,14 @@ def _pick_weighted(engines: Engines, healthy: list[str], task_key: str) -> tuple
             break
     detail = ", ".join(f"{e} {r:g} pts" for e, r in zip(healthy, rooms))
     return engine, f"adaptive split (headroom {detail})"
+
+
+def _fresh(stamp: str | None) -> bool:
+    """An OpenRouter approval holds for ``APPROVAL_HOURS``; an unreadable one never does."""
+    try:
+        return time.time() - datetime.fromisoformat(stamp).timestamp() < APPROVAL_HOURS * 3600
+    except (TypeError, ValueError):
+        return False
 
 
 def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str | None, str]:
@@ -200,7 +211,7 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         return _none("the config has no routing.research row", human=False)
     engines = Engines(config, state)
     approvals = state.get("openrouter_approvals", {})
-    allow = allow_openrouter or any(k in approvals for k in (task_key, parent_task_id) if k)
+    allow = allow_openrouter or any(_fresh(approvals.get(k)) for k in (task_key, parent_task_id) if k)
     entry = dict(model_map.row(config, role, task_route, task_type))
     human = False
     per_model = entry.get("model_effort", {})

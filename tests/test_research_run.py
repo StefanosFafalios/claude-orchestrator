@@ -7,7 +7,7 @@ import pytest
 import research_run
 from conftest import TEMPLATE
 
-from engine_state import load_config
+from engine_state import load_config, now_iso
 from route_engine import route
 from test_route_engine import state
 
@@ -157,7 +157,7 @@ def test_research_routes_to_the_cheapest_available_engine(write_config, monkeypa
     out = state(claude="limited", codex="limited")
     offered = route("research", "standard", config, out, task_key="t1")
     assert (offered["engine"], offered["openrouter_offer"]["model"]) == ("none", "perplexity/sonar")
-    out["openrouter_approvals"] = {"t1": "x"}  # paid search only after the owner's yes
+    out["openrouter_approvals"] = {"t1": now_iso()}  # paid search only after the owner's yes
     limited = route("research", "standard", config, out, task_key="t1")
     assert (limited["engine"], limited["model"]) == ("openrouter", "perplexity/sonar")
     assert route("research", "trivial", config, state())["engine"] == "none"

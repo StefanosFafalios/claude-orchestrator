@@ -8,6 +8,7 @@ import threading
 import time
 
 import pytest
+from engine_state import now_iso
 from conftest import ROOT
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -44,7 +45,7 @@ def run_approved(project, scenario):
     scenario.setdefault("args", {}).setdefault("task_id", "or-task")
     path = project / ".claude" / "engine-state.json"
     data = json.loads(path.read_text()) if path.exists() else {}
-    data.setdefault("openrouter_approvals", {})[scenario["args"]["task_id"]] = "x"
+    data.setdefault("openrouter_approvals", {})[scenario["args"]["task_id"]] = now_iso()
     path.write_text(json.dumps(data))
     return run(project, scenario)
 

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from conftest import ROOT
+from engine_state import now_iso
 
 HOOKS = ROOT / "hooks" / "scripts"
 
@@ -98,6 +99,8 @@ def test_denies_models_the_claude_subscription_cannot_run(project):
     path.write_text(json.dumps(config))
     decision, reason = dispatch(project, "general-purpose", "add tests", model="fable")
     assert decision == "deny" and "OpenRouter" in reason
+    # OpenRouter is pay per use: the guard never points at it without the user's yes.
+    assert "approve-openrouter" in reason and "with openrouter_run.py" not in reason
     assert dispatch(project, "cost-aware-orchestrator:verifier", "review", model="fable")[0] == "deny"
     assert dispatch(project, "general-purpose", "x", model="anthropic/claude-fable-5.2")[0] == "deny"
     assert dispatch(project, "general-purpose", "add tests", model="opus")[0] == "allow"
@@ -345,7 +348,7 @@ def openrouter_only(write_config, monkeypatch, role):
 def approve(project, prompt, session_id=""):
     """Store the owner's OpenRouter yes for the hook's task key of ``prompt``."""
     key = hashlib.sha256((prompt + "\0" + session_id).encode("utf-8")).hexdigest()[:16]
-    (project / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {key: "x"}}))
+    (project / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {key: now_iso()}}))
 
 
 def test_openrouter_only_review_shows_ask(project, write_config, monkeypatch):

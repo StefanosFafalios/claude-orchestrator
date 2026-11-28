@@ -3,7 +3,7 @@ import json
 import pytest
 from conftest import TEMPLATE
 
-from engine_state import load_config
+from engine_state import load_config, now_iso
 from model_map import engine_name, row, score
 from route_engine import route
 
@@ -168,7 +168,7 @@ def test_codex_model_missing_from_account_falls_to_subscription(write_config, mo
     result = route("implementation", "standard", load_config(), s)
     assert (result["engine"], result["canonical_model"]) == ("claude", "sonnet")
     assert "openrouter_offer" not in result
-    s["openrouter_approvals"] = {"t1": "x"}  # a yes changes nothing while a subscription has room
+    s["openrouter_approvals"] = {"t1": now_iso()}  # a yes changes nothing while a subscription has room
     assert route("implementation", "standard", load_config(), s, task_key="t1")["engine"] == "claude"
 
 
@@ -329,7 +329,7 @@ def test_shipped_critical_implementation_moves_to_opus_on_openrouter(write_confi
     offered = route("implementation", "critical", config, s, task_key="t1")
     assert offered["engine"] == "none"
     assert offered["openrouter_offer"]["model"] == "anthropic/claude-opus-5.5"
-    s["openrouter_approvals"] = {"t1": "x"}
+    s["openrouter_approvals"] = {"t1": now_iso()}
     result = route("implementation", "critical", config, s, task_key="t1")
     assert (result["engine"], result["model"], result["canonical_model"]) == ("openrouter", "anthropic/claude-opus-5.5", "opus")
     assert result["requires_human_review"] is False
@@ -383,7 +383,7 @@ def test_shared_model_uses_openrouter_when_codex_constrained(config, monkeypatch
     offered = route("implementation", "standard", config, s, task_key="task")
     assert offered["engine"] == ("none" if codex_status == "limited" else "codex")
     assert offered["openrouter_offer"]["canonical_model"] == "gpt-6.1-terra"
-    s["openrouter_approvals"] = {"task": "x"}
+    s["openrouter_approvals"] = {"task": now_iso()}
     result = route("implementation", "standard", config, s, task_key="task")
     assert (result["engine"], result["canonical_model"]) == ("openrouter", "gpt-6.1-terra")
 
@@ -394,7 +394,7 @@ def test_shared_model_uses_openrouter_when_codex_excluded(config, monkeypatch):
     config["routing"]["implementation"]["standard"]["models"] = ["gpt-6.1-terra"]
     s = state()
     assert "openrouter_offer" in route("implementation", "standard", config, s, task_key="task", exclude=("codex",))
-    s["openrouter_approvals"] = {"task": "x"}
+    s["openrouter_approvals"] = {"task": now_iso()}
     result = route("implementation", "standard", config, s, task_key="task", exclude=("codex",))
     assert (result["engine"], result["canonical_model"]) == ("openrouter", "gpt-6.1-terra")
 
@@ -439,7 +439,7 @@ def test_low_subscription_quota_offers_openrouter(config, monkeypatch, claude_pc
 def test_approval_routes_to_openrouter(config, monkeypatch):
     or_first(config, monkeypatch, "scout", "complex")
     s = state(claude="near_limit", claude_pct=4, codex="limited", codex_pct=0)
-    s["openrouter_approvals"] = {"t1": "x"}
+    s["openrouter_approvals"] = {"t1": now_iso()}
     result = route("scout", "complex", config, s, task_key="t1")
     assert (result["engine"], result["model"]) == ("openrouter", "vendor/or-model")
     assert "openrouter_offer" not in result
@@ -448,8 +448,18 @@ def test_approval_routes_to_openrouter(config, monkeypatch):
 def test_parent_approval_covers_subtask(config, monkeypatch):
     or_first(config, monkeypatch, "scout", "complex", only=True)
     s = state()
-    s["openrouter_approvals"] = {"p1": "x"}
+    s["openrouter_approvals"] = {"p1": now_iso()}
     assert route("scout", "complex", config, s, task_key="sub", parent_task_id="p1")["engine"] == "openrouter"
+
+
+@pytest.mark.parametrize("stamp", ["2000-01-01T00:00:00+00:00", "x"])
+def test_stale_or_unreadable_approval_is_ignored(config, monkeypatch, stamp):
+    """A reused task id (plan task "task-1" weeks later) never inherits an old yes."""
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    s = state()
+    s["openrouter_approvals"] = {"t1": stamp}
+    result = route("scout", "complex", config, s, task_key="t1")
+    assert result["engine"] == "none" and "openrouter_offer" in result
 
 
 def test_headless_gets_no_offer(config, monkeypatch):

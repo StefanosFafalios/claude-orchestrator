@@ -71,7 +71,7 @@ headroom (`balance.routes`: standard, complex); other routes use the home engine
 Only Claude and Codex take part: OpenRouter is never picked without the owner's yes. When no
 subscription engine serves the row, or all that do are at or below `thresholds.openrouter_ask_pct`
 (5%) remaining, the result carries `openrouter_offer`; ask the owner, and on yes run
-`engine_state.py approve-openrouter --task-id <id>` and route again (approvals cover sub-tasks via
+`engine_state.py approve-openrouter --task-id <id>` (valid 12 hours) and route again (approvals cover sub-tasks via
 `--parent-task-id`). Headless routes never offer.
 A `near_limit` or `limited` engine is skipped while a healthy candidate exists. If every
 candidate is constrained, use the one with the most remaining quota, one atomic task, human
