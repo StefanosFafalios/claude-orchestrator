@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -341,8 +342,30 @@ def openrouter_only(write_config, monkeypatch, role):
     })
 
 
+def approve(project, prompt, session_id=""):
+    """Store the owner's OpenRouter yes for the hook's task key of ``prompt``."""
+    key = hashlib.sha256((prompt + "\0" + session_id).encode("utf-8")).hexdigest()[:16]
+    (project / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {key: "x"}}))
+
+
+def test_openrouter_only_review_shows_ask(project, write_config, monkeypatch):
+    openrouter_only(write_config, monkeypatch, "review")
+    text = context(project, "add a button")
+    assert "review=ask:OpenRouter/vendor/model/medium" in text
+    assert "codex-reviewer[OpenRouter]" not in text
+    assert "approve-openrouter" in text
+
+
+def test_no_ask_line_without_offer(project, write_config, monkeypatch):
+    write_config({"engines": {"openrouter": True}})
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    text = context(project, "add a button")
+    assert "ask:OpenRouter" not in text and "approve-openrouter" not in text
+
+
 def test_openrouter_review_row_and_run_line(project, write_config, monkeypatch):
     openrouter_only(write_config, monkeypatch, "review")
+    approve(project, "add a button")
     text = context(project, "add a button")
     assert "codex-reviewer[OpenRouter]/vendor/model/medium" in text
     run_line = next(line for line in text.splitlines() if line.startswith("OpenRouter: "))
@@ -353,6 +376,7 @@ def test_openrouter_review_row_and_run_line(project, write_config, monkeypatch):
 
 def test_openrouter_implementation_row_delegates(project, write_config, monkeypatch):
     openrouter_only(write_config, monkeypatch, "implementation")
+    approve(project, "add a button")
     text = context(project, "add a button")
     assert "implement=[OpenRouter] OpenRouter/vendor/model/medium" in text
     assert "Rows marked [OpenRouter] implement on OpenRouter: delegate" in text
@@ -407,7 +431,7 @@ def test_directive_research_hints_follow_the_engine(project, write_config, monke
     state.write_text(json.dumps({"claude": {"status": "limited", "remaining_pct": 0},
                                  "codex": {"status": "limited", "remaining_pct": 0}}))
     router = context(project, "add a button")
-    assert "research=OpenRouter/" in router
+    assert "research=ask:OpenRouter/" in router
     assert router.count("research_run.py --query-file") == 1 and "CODEX_SEARCH" not in router
 
 
@@ -417,7 +441,7 @@ def test_research_alone_adds_no_general_wrapper_engine(project, write_config, mo
     from inject_orchestration_context import steps_for
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     row = lambda models: {"standard": {"models": models, "effort": "low"}}  # noqa: E731
-    for models, label in ((["sonar"], "research=OpenRouter/"), (["gpt-6.1-terra"], "research=Codex/")):
+    for models, label in ((["sonar"], "research=ask:OpenRouter/"), (["gpt-6.1-terra"], "research=Codex/")):
         write_config({"engines": {"openrouter": True}, "routing": {
             "implementation": row(["sonnet"]), "review": row(["opus"]), "style_review": row(["haiku"]),
             "docs": row(["haiku"]), "research": row(models)}})
@@ -446,3 +470,10 @@ def test_unavailable_engines_block_matching_agents(project):
     state.write_text(json.dumps({"codex": {"status": "unavailable"}}))
     decision, reason = dispatch(project, "cost-aware-orchestrator:codex-reviewer", "review diff")
     assert decision == "deny" and "unavailable" in reason
+
+
+def test_openrouter_only_implementation_asks_instead_of_stopping(project, write_config, monkeypatch):
+    openrouter_only(write_config, monkeypatch, "implementation")
+    text = context(project, "add a button")
+    assert "implement=ask:OpenRouter/vendor/model/medium" in text
+    assert "No engine available" not in text and "quota constrained" not in text
