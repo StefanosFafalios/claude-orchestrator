@@ -48,11 +48,11 @@ Steps:
    run without a recorded effort stops for a human unless auto mode inherits the parent's.
 
    If the Workflow tool is not available in this session, run the same steps inline
-   instead, following the `cost-aware-orchestration` skill: route with
-   `route_engine.py`, dispatch the `scout`, `researcher` (only when the decider flagged
-   `needs_research`; only the Claude architect can also request it from its plan), `architect`, `implementer` and
-   `verifier`/`codex-reviewer` agents with the routed model and effort, run the
-   configured test command, and apply the same exit-42 fallback and handoff rules.
+   instead, following the `cost-aware-orchestration` skill: run each step with
+   `orchestrate.py step` (the `researcher` only when the decider flagged `needs_research`;
+   only the Claude architect can also request it from its plan), launch the `scout`,
+   `architect`, `implementer` and `reviewer` agents it returns with their model and effort,
+   run the configured test command, and let the runner apply the exit-42 fallback and handoffs.
    Report that the run was inline.
 
    To resume after an interruption, relaunch with `resumeFromRunId`, or pass

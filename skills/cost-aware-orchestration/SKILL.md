@@ -38,26 +38,35 @@ Workflow:
    capability and different-model rules still apply.
 3. Check engine state:
    python3 "<scripts>/engine_state.py" status
-4. Choose engine, model, and effort:
-   python3 "<scripts>/route_engine.py" --role implementation --task-route <route> --task-id <task-id>
-   The router is model-centric: each route lists ranked models from the capability map, and
-   the task id enables the adaptive split, so healthy Claude and Codex share standard and
-   complex work in proportion to their headroom. `engine: codex` is a normal outcome, not
-   only a fallback. Delegate it. Subscriptions come first: OpenRouter bills per token and is
-   never used without the user's yes. A result with `openrouter_offer` (no subscription
-   serves the row, or they are at or below 5% left) means: ask with AskUserQuestion:
-   OpenRouter `<model>` (pay per use), the returned subscription route when `engine` is not
-   `none`, or stop. On yes run `engine_state.py approve-openrouter --task-id <task-id>` and
-   route again with the same `--task-id`: `engine: openrouter` then follows, delegate it.
-   Headless runs never use OpenRouter. A review offer is always its own question, even after a
-   yes for the task (that yes covers the style reviewer too): on yes add `--role review` to `approve-openrouter`.
+4. Run every routed step in one call (any role: implementation, review, style_review, docs,
+   scout, architecture, research):
+   python3 "<scripts>/orchestrate.py" step --role <role> --task-route <route> --task-id <task-id> --brief @<file>
+   (Bash `run_in_background` when it may run Codex; review and style add one
+   `--implementation-model` per model that wrote code; research adds `--query @<file>`). It
+   routes, runs Codex or OpenRouter, falls back once per engine on exit 42/44 with a handoff,
+   keeps full logs in `log_dir` and prints one short JSON object. Act on `status`:
+   - `done`: use `answer`, `files_changed`, `tests` or `findings`; `requires_human_review` flags a human.
+   - `agent`: Claude was routed: launch `agent` with its `model`, `effort` and `prompt`. If that
+     agent reports a usage limit, call `step` again with `--limited-engine claude --completed @<f>
+     --remaining @<f>`.
+   - `ask`: subscriptions come first; OpenRouter bills per token and is never used without the
+     user's yes. Ask with AskUserQuestion: OpenRouter `<model>` (pay per use), the returned
+     `subscription_route` if any, or stop. On yes run `engine_state.py approve-openrouter
+     --task-id <task-id>` (plus `--role review` for a review or style offer: a task's yes never
+     covers its reviewers) and repeat the same `step` call.
+   - `paused`: an OpenRouter run paused over its budget: tell the user and ask continue
+     (`openrouter_run.py --resume <run_id>`, with Bash `run_in_background`) or stop
+     (`--stop <run_id>`); never retry it yourself.
+   - `failed`: an ordinary error: report it, no fallback. `blocked`: no engine: ask the user.
+   The router is model-centric and the task id enables the adaptive split, so healthy Claude
+   and Codex share standard and complex work; `engine: codex` is a normal outcome.
+   `route_engine.py` alone shows a route without running it. Headless runs never use OpenRouter.
    Any script exiting 2 means invalid configuration: report the error and stop.
 5. Use the selected Claude model and effort for normal work. Trivial tasks: do them
    directly, no subagents, no review fan-out.
-6. Use the `scout` agent for repository exploration. When a nontrivial task needs outside
-   knowledge (current docs, API facts, recent changes), use `route_engine.py --role research`
-   and the `researcher` agent (Codex runs with `CODEX_SEARCH=1`, OpenRouter through
-   `research_run.py`); the query must be generic, with no code, paths or project names.
+6. Use the `scout` role for repository exploration. When a nontrivial task needs outside
+   knowledge (current docs, API facts, recent changes), run the `research` step; the query must
+   be generic, with no code, paths or project names (OpenRouter receives only the query).
 7. Use the `implementer` agent for standard implementation.
 8. Use the `architect` agent for critical work, and for complex work if the design or root cause is unclear.
    `supercritical` work (frontier reasoning) goes to the top model, which only reasons, maps
@@ -66,44 +75,32 @@ Workflow:
    `engine_state.py set-effort --task-id <id> --effort <e>`.
 9. When executing a written plan, including Superpowers `executing-plans` or
    `subagent-driven-development`, treat each plan task as its own task: classify and
-   route it with `route_engine.py --task-id <plan-task-id>`, implement with the
-   orchestrator's `implementer` agent or Codex handoff as routed, review with
-   `verifier`/`codex-reviewer` as routed, and apply the exit-42 fallback.
+   run its steps with `orchestrate.py step --task-id <plan-task-id>`: the `implementer` agent or
+   Codex/OpenRouter as routed, then the `reviewer` as routed.
    Do not dispatch generic subagents with the session model for plan tasks;
    brainstorming and plan writing stay in the session.
    Token economy: every subagent reply is resent as input on each later turn, and OpenRouter
    bills each agent step for its whole context. Brief subagents with file paths, not pasted
-   content or session history; keep their replies to the agents' `## Reporting` format; send
-   OpenRouter reviews through `review_run.py` (one call) and agentic work through
-   `openrouter_run.py` (context compacted at 64k tokens, $`per_run_usd` pauses per run).
+   content or session history; keep their replies to the agents' `## Reporting` format. The
+   runner already sends OpenRouter reviews as one call and compacts agentic runs at 64k tokens.
 10. Re-tier at most once per task, as in `references/routing-policy.md#re-tiering`: rerun
    `route_engine.py` with the scout's route or one step up/down from the implementer
    (never below the safety floor or down from critical or supercritical), plan if it became complex/critical, and hand off.
-11. Run the configured test command. On failure, give the same engine one fix pass with
-   only the failing output (via a handoff); if it still fails, hand it once to another
-   engine (`--exclude-engine`, or one Claude tier up), then stop and ask.
-12. For review, run `route_engine.py --role review --task-route <route> --implementation-model <model> --task-id <task-id>`.
-   The reviewer is chosen by capability, not engine: the cheapest model in the route's row at
-   least as capable as the implementer, never the same model that implemented. Trivial
-   tasks get no review.
-   `verifier` on Claude; `codex-reviewer` on Codex or OpenRouter (its prompt names the
-   wrapper, `codex_with_fallback.sh` or `openrouter_run.py`, and the model). Also run
-   `--role style_review`: it covers standards, best-practice and reduction in parallel, given
-   the lint output if configured, as `style-reviewer` on Claude or as `codex-reviewer`
-   (asked for those categories only) on Codex or OpenRouter.
-13. If an engine exits with code 42, mark it limited
-    (`engine_state.py mark-limit --engine <engine> --message "<first line>"`), create a
-    handoff with `write_handoff.py` listing completed and remaining work, and re-route the
-    remaining work with `--exclude-engine <engine>` (`claude_with_fallback.sh`,
-    `codex_with_fallback.sh` or `openrouter_run.py` with the handoff file). Retry once per
-    engine per task. Exit 43 means an OpenRouter run paused over its daily/weekly cap
-    (`OPENROUTER_PAUSED <run-id>`, details in
-    `.claude/orchestrator/openrouter-runs/<run-id>/paused.json`): tell the user and ask
-    continue or stop (`openrouter_run.py --resume <run-id>` / `--stop <run-id>`); never retry
-    or fall back on 43 by yourself. On continue, run `--resume` with Bash `run_in_background`
-    (a foreground call times out and would stop the run). After it exits 0, finish the task:
-    run the tests, route the review with one `--implementation-model` per model that wrote
-    code (never one of them as reviewer), then the docs pass. Never relaunch the whole task.
+11. Tests: a Codex/OpenRouter implementation step runs the configured test command and one fix
+   pass on the same engine itself (`tests` in its result). After a Claude implementer, run
+   `orchestrate.py tests --task-id <task-id>`; on failure give the same engine one fix pass with
+   only the failing output (via a handoff). If it still fails, hand it once to another engine
+   (`--exclude-engine`, or one Claude tier up), then stop and ask.
+12. Review with `orchestrate.py step --role review` and, in parallel, `--role style_review` (given the
+   lint output if configured). The reviewer is chosen by capability, not engine: the cheapest
+   model in the route's row at least as capable as every implementer, never one of them.
+   Claude reviews come back as the `reviewer` / `style-reviewer` agent call; Codex and OpenRouter
+   reviews come back as `findings`. Trivial tasks get no review.
+13. The runner handles exit 42 (usage limit) and 44 (logged out, model unsupported) itself: it
+    marks the engine, writes the handoff and re-routes once per engine (`fallback_events`).
+    Exit 43 is `status: paused` (step 4). After a resumed run exits 0, finish the task: run the
+    tests, the review (one `--implementation-model` per model that wrote code) and the docs
+    pass. Never relaunch the whole task.
 14. Never delegate authentication, permission, network, or ordinary tool errors as quota
     failures. Exit code 1 is an ordinary failure: report it.
 15. If all engines are constrained, stop fan-out and require human approval.

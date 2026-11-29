@@ -7,8 +7,12 @@ and quota deliberately:
   critical or supercritical by the main model using conversation context and a keyword safety floor, then routed to the
   cheapest sufficient Claude model and effort.
 - **Tiered subagents**: `scout` (haiku/low), `implementer` (sonnet/medium),
-  `architect` (opus/high), `verifier` (sonnet/medium), `style-reviewer` (haiku/low), `doc-updater`
-  (haiku/low), `researcher` (sonnet/medium), and `codex-reviewer`.
+  `architect` (opus/high), `reviewer` (sonnet/medium), `style-reviewer` (haiku/low), `doc-updater`
+  (haiku/low) and `researcher` (sonnet/medium). The review agent was called `verifier` before
+  0.18.0: permission rules naming `cost-aware-orchestrator:verifier` must use `reviewer`.
+- **One call per step**: `scripts/orchestrate.py step` routes a step, runs it on Codex or
+  OpenRouter (falling back on a limit), keeps the full output on disk and returns about ten
+  lines of JSON; Claude steps come back as the agent call to launch.
 - **Three engines**: Claude, plus optional Codex (your local Codex CLI) and optional
   OpenRouter (pay-per-token, under a yearly allowance you choose; off by default).
 - **Quota fallback**: when an engine is near or at its limit, the remaining work goes
@@ -57,7 +61,7 @@ flowchart TD
     ATOM --> IMPL
     PRE --> IMPL{Implementation<br/>engine}
     IMPL -- Claude --> CI[implementer agent<br/>may re-tier up/down once]
-    IMPL -- "Codex / OpenRouter" --> CX[write_handoff.py, then<br/>codex_with_fallback.sh or openrouter_run.py]
+    IMPL -- "Codex / OpenRouter" --> CX[orchestrate.py step<br/>handoff, wrapper, compact result]
     CI -. "re-tier (handoff keeps done work;<br/>critical never downgrades)" .-> R
     CI --> X{"Usage limit (exit 42)?<br/>exit 43 = paused, ask you"}
     CX --> X

@@ -27,7 +27,7 @@ project's `.claude/orchestrator.config.json`.
 | `skills/cost-aware-orchestration/` | auto-activating policy skill and its references |
 | `skills/request-feature/` | skill that files generic GitHub feature requests for missing plugin behavior |
 | `commands/` | `/cost-aware-orchestrator:*` slash commands |
-| `agents/` | tiered subagents (scout, implementer, architect, verifier, style-reviewer, codex-reviewer, doc-updater) |
+| `agents/` | tiered subagents (scout, implementer, architect, reviewer, style-reviewer, researcher, doc-updater) |
 | `workflows/smart-task.js` | Workflow-tool script behind `/smart-task` |
 | `hooks/` | `UserPromptSubmit` policy injection, `PreToolUse` dispatch guardrail |
 | `scripts/` | deterministic Python routing/state/handoff logic and Bash CLI wrappers |
@@ -44,6 +44,12 @@ share the adaptive split; OpenRouter is never picked without the owner's yes (a 
 style) need their own yes, `--role review`). The router offers it
 (`openrouter_offer`) when no subscription engine serves a row model or all that do are at or below
 `thresholds.openrouter_ask_pct` (5%) remaining; headless routes never offer.
+`scripts/orchestrate.py` is the step runner: `step` routes one role and runs it on Codex or OpenRouter
+through the wrappers (fallback on 42/44 with a handoff, 43 returned as `paused`, reviews built and parsed
+in-process, implementation followed by the tests and one fix pass), or returns the Claude agent call; full
+output stays in `.claude/orchestrator/runs/<task-id>/<NN>-<role>/` and stdout is one JSON object of at most
+2,000 characters. `workflows/smart-task.js` calls it for every non-Claude step. `files_changed` comes from
+content hashes taken before and after the step, so a dirty tree before the step never counts.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run
