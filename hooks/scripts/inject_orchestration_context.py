@@ -111,8 +111,8 @@ def steps_for(tier: str, config: dict, state: dict, task_key: str, permission_mo
         engine = result["engine"]
         if engine == "claude":
             name = role
-        elif role == "codex-reviewer":
-            name = "codex-reviewer" if engine == "codex" else f"codex-reviewer[{LABELS[engine]}]"
+        elif role == "reviewer":
+            name = f"reviewer[{LABELS[engine]}]"
         else:
             name = LABELS[engine]
         effort = "ASK" if result["effort"] == "ask" else result["effort"]
@@ -135,8 +135,7 @@ def steps_for(tier: str, config: dict, state: dict, task_key: str, permission_mo
                   f"architect {'if unclear' if tier == 'complex' else 'required'}={choice('architect', arch)}"]
     marker = f"[{LABELS[impl['engine']]}] " if impl["engine"] in LABELS else ""
     steps.append(f"implement={marker}{choice('implementer', impl)}")
-    review_role = "verifier" if review["engine"] == "claude" else "codex-reviewer"
-    steps.append(f"review={choice(review_role, review)}")
+    steps.append(f"review={choice('reviewer', review)}")
     steps.append(f"style={choice('style-reviewer', style)}" if style["engine"] != "none"
                  else "review covers style")
     steps.append(f"docs={choice('doc-updater', docs)}")
@@ -205,10 +204,10 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
                     type_lines.append(f"{tier}/{kind}: {'; '.join(changed)}.")
     lines.append(f"Agents are {PLUGIN}:<name>.")
     lines.append(f"Test: {config['commands'].get('test') or 'none configured'}.")
-    if "codex" in used:
-        lines.append("Codex: write_handoff.py, then CODEX_SANDBOX=workspace-write CODEX_MODEL=<model> CODEX_EFFORT=<effort> codex_with_fallback.sh <handoff>.")
-    if "openrouter" in used:
-        lines.append("OpenRouter: write_handoff.py, then OPENROUTER_MODEL=<model> OPENROUTER_EFFORT=<effort> OPENROUTER_SANDBOX=workspace-write (read-only for scout) openrouter_run.py <handoff>; reviews and style: codex-reviewer with review_run.py (one call); exit 43 = paused over budget: tell the user and ask continue (--resume <run>) or stop (--stop <run>).")
+    if used & {"codex", "openrouter"}:
+        names = "/".join(LABELS[e] for e in ("codex", "openrouter") if e in used)
+        lines.append(f"{names} steps: orchestrate.py step --role <role> --task-route <tier> --task-id <id>; "
+                     "status ask (AskUserQuestion), paused (ask continue/stop).")
     for engine, label in LABELS.items():
         if engine in delegated:
             lines.append(f"Rows marked [{label}] implement on {label}: delegate, do not edit files in this Claude session.")
@@ -229,7 +228,7 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
         lines.extend(type_lines)
     lines.append("Tier change mid-task: switch rows, hand over via handoff; never downgrade critical. Multi-task plans: one --task-id per task.")
     lines.append("Never hand a step to a running agent on another model. Agent refused: apply its fix; \"no verdict\": re-issue unchanged.")
-    lines.append("Visibility: one line per step on what starts and why. Codex: Bash run_in_background, await its notice, don't read output early. Relay approach and key decisions in <=3 bullets.")
+    lines.append("Visibility: one line per step on what starts and why. Steps: Bash run_in_background, await notice, don't read output early. Relay approach and key decisions in <=3 bullets.")
     return "\n".join(lines)
 
 

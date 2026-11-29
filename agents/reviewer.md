@@ -1,5 +1,5 @@
 ---
-name: verifier
+name: reviewer
 description: Focused review of implementation diffs
 model: sonnet
 effort: medium
