@@ -208,3 +208,107 @@ def test_tests_subcommand(repo, write_config):
     code, raw = call("tests", "--task-id", "t1")
     out = json.loads(raw)
     assert code == 0 and out["status"] == "done" and out["tests"]["passed"] is True and "ok-run" in out["tests"]["tail"]
+
+
+FINDINGS = '{"findings": [{"severity": "low", "category": "efficiency", "title": "loop"}, ' \
+           '{"severity": "high", "category": "correctness", "title": "off by one"}]}'
+
+
+def review_row(row, role="review", **extra):
+    return dict({"balance": {"mode": "off"}, "routing": {role: {"standard": {"models": row, "effort": "medium"}}}}, **extra)
+
+
+def review(repo, *argv, role="review", task_id="t1"):
+    return step(repo, "--implementation-model", "haiku", *argv, role=role, task_id=task_id)
+
+
+def test_codex_review_returns_findings(repo, write_config, monkeypatch):
+    write_config(review_row(["gpt-6.1-terra"]))
+    monkeypatch.setenv("FAKE_CODEX", "say")
+    monkeypatch.setenv("FAKE_CODEX_OUT", f"thinking...\n{FINDINGS}")
+    out = review(repo)
+    assert (out["status"], out["engine"]) == ("done", "codex")
+    assert [f["severity"] for f in out["findings"]] == ["high", "low"]
+
+
+def test_openrouter_review_is_one_call(repo, write_config, monkeypatch, fake_openrouter):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config(review_row(["or-model"], engines={"openrouter": True},
+                            models={"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}}))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1:review": now_iso()}}))
+    fake_openrouter.chat_body = fake_openrouter.answer(FINDINGS)
+    (repo / "app.py").write_text("x = 1\n")
+    out = review(repo)
+    assert (out["status"], out["engine"], len(out["findings"])) == ("done", "openrouter", 2)
+    assert len(fake_openrouter.chat_requests) == 1 and "app.py" in fake_openrouter.chat_requests[0]["body"]
+
+
+def test_review_never_uses_task_yes_for_openrouter(repo, write_config, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config(review_row(["or-model"], engines={"openrouter": True},
+                            models={"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}}))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
+    assert review(repo)["status"] == "ask"
+
+
+def test_malformed_review_is_failed_and_needs_human(repo, write_config, monkeypatch):
+    write_config(review_row(["gpt-6.1-terra"]))
+    monkeypatch.setenv("FAKE_CODEX", "say")
+    monkeypatch.setenv("FAKE_CODEX_OUT", "looks fine to me")
+    out = review(repo)
+    assert out["status"] == "failed" and out["requires_human_review"] is True
+    assert Path(out["log_dir"], "out").read_text().strip() == "looks fine to me"
+
+
+def test_review_request_excludes_paths_and_includes_untracked(repo, write_config):
+    import engine_state
+    write_config({"paths": {"exclude": ["vendor"]}})
+    (repo / "vendor").mkdir()
+    (repo / "vendor" / "lib.py").write_text("SECRET_VENDOR = 1\n")
+    (repo / "new.py").write_text("NEW_FILE = 1\n")
+    text = orchestrate.review_request("add x", "review", ["new.py"], "1 passed", False, engine_state.load_config(), repo)
+    assert "NEW_FILE = 1" in text and "SECRET_VENDOR" not in text
+    assert "correctness" in text and "standards" not in text and '{"findings"' in text
+
+
+def test_style_review_asks_only_style_categories(repo, write_config):
+    import engine_state
+    text = orchestrate.review_request("add x", "style_review", [], "", False, engine_state.load_config(), repo)
+    assert "standards" in text and "correctness" not in text
+    skipped = orchestrate.review_request("add x", "review", [], "", True, engine_state.load_config(), repo)
+    assert "correctness" in skipped and "standards" in skipped
+
+
+def test_parse_findings_flags_truncation():
+    found = orchestrate.parse_findings('{"findings": []}\n- high review_run: TRUNCATED at max_tokens; later findings are missing.')
+    assert found == [{"severity": "high", "category": "correctness", "title": "review truncated",
+                      "detail": "The reviewer hit its output limit; later findings are missing."}]
+    assert orchestrate.parse_findings("no json") is None
+
+
+def test_research_on_openrouter_sends_only_the_query(repo, write_config, monkeypatch, fake_openrouter):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config(review_row(["sonar"], role="research", engines={"openrouter": True}))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
+    fake_openrouter.chat_body = fake_openrouter.answer("Use v2 of the API. [1]")
+    (repo / "q.txt").write_text("what changed in the v2 API")
+    out = step(repo, "--query", f"@{repo / 'q.txt'}", role="research")
+    assert (out["status"], out["engine"]) == ("done", "openrouter") and "Use v2" in out["answer"]
+    body = fake_openrouter.chat_requests[0]["body"]
+    assert "what changed in the v2 API" in body and "add a parser" not in body
+
+
+def test_research_without_query_never_goes_to_openrouter(repo, write_config, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config(review_row(["sonar"], role="research", engines={"openrouter": True}))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
+    assert step(repo, role="research")["status"] == "blocked"
+
+
+def test_research_on_codex_sets_search(repo, write_config, monkeypatch, tmp_path):
+    write_config(review_row(["gpt-6.1-terra"], role="research"))
+    fake = tmp_path / "codex.sh"
+    fake.write_text('#!/bin/sh\necho "search=$CODEX_SEARCH sandbox=$CODEX_SANDBOX"\n')
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
+    assert "search=1 sandbox=read-only" in step(repo, role="research")["answer"]

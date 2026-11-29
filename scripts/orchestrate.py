@@ -16,6 +16,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -33,6 +34,19 @@ AGENTS = {"implementation": "implementer", "review": "reviewer", "style_review":
           "scout": "scout", "architecture": "architect", "research": "researcher"}
 WRITES = ("implementation", "docs")
 MAX_STDOUT = 2000
+ANSWER_CHARS = 200_000  # findings JSON can be long; stdout is trimmed separately
+REVIEWS = ("review", "style_review")
+SEVERITY = ("blocker", "high", "medium", "low")
+MAIN_CATEGORIES = ("- correctness: regressions, edge cases, concurrency, missing tests\n"
+                   "- efficiency: needless passes, repeated I/O or subprocesses, poor data structures, O(n^2)\n"
+                   "- security: trust-boundary validation, injection, shell quoting, secrets, paths, data handling")
+STYLE_CATEGORIES = ("- standards: the project's conventions and coding standards\n"
+                    "- best-practice: idiomatic, maintainable code\n"
+                    "- reduction: code, options or abstractions that can be deleted or simplified")
+FINDINGS_FORMAT = ('{"findings": [{"severity": "...", "category": "...", "title": "...", "detail": "...", '
+                   '"suggestion": "...", "file": "...", "line": 0}]}')
+TRUNCATED = {"severity": "high", "category": "correctness", "title": "review truncated",
+             "detail": "The reviewer hit its output limit; later findings are missing."}
 WRAPPERS = {"codex": ["bash", str(SCRIPTS / "codex_with_fallback.sh")],
             "openrouter": [sys.executable, str(SCRIPTS / "openrouter_run.py")]}
 
@@ -82,16 +96,17 @@ def _tail(path: Path, chars: int) -> str:
         return handle.read().decode("utf-8", "replace")
 
 
-def run_wrapper(engine: str, routed: dict, prompt_file: Path, sandbox: str, log_dir: Path, env: dict) -> tuple:
-    """Run the engine's wrapper on ``prompt_file``; returns ``(exit code, answer)``."""
+def run_wrapper(engine: str, routed: dict, prompt_file: Path, sandbox: str, log_dir: Path, env: dict,
+                argv: list | None = None) -> tuple:
+    """Run the engine's wrapper on ``prompt_file`` (or ``argv`` as the whole command); returns ``(exit code, answer)``."""
     prefix = "CODEX" if engine == "codex" else "OPENROUTER"
     answer_file = log_dir / "answer.md"
     full = dict(os.environ, **env, **{f"{prefix}_MODEL": routed["model"], f"{prefix}_EFFORT": routed["effort"] or "",
                                       f"{prefix}_SANDBOX": sandbox, f"{prefix}_LAST_MESSAGE": str(answer_file)})
     with open(log_dir / "out", "w", encoding="utf-8") as out, open(log_dir / "err", "w", encoding="utf-8") as err:
-        code = subprocess.run([*WRAPPERS[engine], str(prompt_file)], stdout=out, stderr=err, env=full,
+        code = subprocess.run(argv or [*WRAPPERS[engine], str(prompt_file)], stdout=out, stderr=err, env=full,
                               cwd=project_dir(), check=False).returncode
-    answer = answer_file.read_text(encoding="utf-8", errors="replace") if answer_file.exists() else _tail(log_dir / "out", 3000)
+    answer = answer_file.read_text(encoding="utf-8", errors="replace") if answer_file.exists() else _tail(log_dir / "out", ANSWER_CHARS)
     return code, redact(answer)
 
 
@@ -147,7 +162,7 @@ def _handoff(args: argparse.Namespace, log_dir: Path, target: str, objective: st
 
 def _route(args: argparse.Namespace, config: dict, exclude: tuple) -> dict:
     return route_engine.route(args.role, args.task_route, config, load_synced_state(config), task_key=args.task_id,
-                              exclude=exclude, parent_task_id=args.parent_task_id, permission_mode=args.permission_mode,
+                              implementation_model=args.implementation_model, exclude=exclude, parent_task_id=args.parent_task_id, permission_mode=args.permission_mode,
                               headless=args.headless, task_type=args.task_type)
 
 
@@ -174,6 +189,55 @@ def _paused(log_dir: Path) -> str:
     lines = [ln.split()[1] for ln in _tail(log_dir / "out", 4000).splitlines()
              if ln.startswith("OPENROUTER_PAUSED ") and len(ln.split()) > 1]
     return lines[-1] if lines else ""
+
+
+def review_request(objective: str, role: str, files: list, tests_text: str, style_skipped: bool, config: dict,
+                   root: Path) -> str:
+    """The whole review in one request: instructions, then the diff minus ``paths.exclude`` plus untracked files."""
+    specs = ["--", "."] + [f":(exclude){p}" for p in config.get("paths", {}).get("exclude", [])] + [":(exclude).claude"]
+    diff = _git(root, "diff", "-U10", "HEAD", *specs)
+    if diff.returncode != 0:  # no commits yet
+        diff = _git(root, "diff", "-U10", *specs)
+    parts = [diff.stdout]
+    for name in _git(root, "ls-files", "--others", "--exclude-standard", "-z", *specs).stdout.split("\0"):
+        if name:
+            parts.append(_git(root, "diff", "--no-index", "--", "/dev/null", name).stdout)  # exits 1 on success
+    categories = STYLE_CATEGORIES if role == "style_review" else (
+        MAIN_CATEGORIES + ("\n" + STYLE_CATEGORIES if style_skipped else ""))
+    return redact(f"""Objective: {objective}
+Files reported changed: {", ".join(files) or "(see diff)"}
+Tests: {tests_text or "not reported"}
+
+Review the uncommitted changes below. Return severity-ranked findings only (blocker, high, medium, low), each
+tagged with one category:
+{categories}
+Give a concrete suggestion per finding. Skip pure taste. Do not implement anything.
+Reply with only this JSON: {FINDINGS_FORMAT}
+
+<diff>
+{"".join(parts).strip() or "(no changes)"}
+</diff>
+""")
+
+
+def parse_findings(text: str) -> list | None:
+    """The last decodable ``{"findings": [...]}`` object, or None; flags a review cut off at its token limit."""
+    decoder = json.JSONDecoder()
+    found = None
+    for match in re.finditer(r'\{\s*"findings"', text):
+        try:
+            obj, _ = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if isinstance(obj.get("findings"), list) and all(isinstance(f, dict) for f in obj["findings"]):
+            found = obj["findings"]
+    if found is not None and "TRUNCATED at max_tokens" in text:
+        found.append(dict(TRUNCATED))
+    return found
+
+
+def _rank(finding: dict) -> int:
+    return SEVERITY.index(finding.get("severity")) if finding.get("severity") in SEVERITY else len(SEVERITY)
 
 
 def run_tests(config: dict, log_dir: Path) -> dict:
@@ -220,7 +284,11 @@ def step(args: argparse.Namespace) -> dict:
     log_dir = step_dir(args.task_id, args.role)
     brief = redact(write_handoff.read_arg(args.brief)) if args.brief else ""
     tried = list(args.exclude_engine or ())
+    query = redact(write_handoff.read_arg(args.query)) if args.query else ""
+    if args.role == "research" and not query:
+        tried.append("openrouter")  # OpenRouter research sends only a generic query, never the task text
     events: list = []
+    prompt_file = None  # reused across a fallback for every role but implementation
     handoff = Path(args.handoff) if args.handoff else None
     if args.limited_engine:
         events.append({"from": args.limited_engine, "to": None, "reason": _limit(args.limited_engine, 42, log_dir, args.task_id)})
@@ -251,22 +319,39 @@ def step(args: argparse.Namespace) -> dict:
             return dict(result, status="agent", agent=f"{PLUGIN}:{AGENTS[args.role]}", prompt=prompt)
         engine = routed["engine"]
         before = snapshot(root)
+        env, argv = {}, None
         if handoff:
             prompt_file = handoff
         elif args.role == "implementation":
             prompt_file = _handoff(args, log_dir, engine, brief)
+        elif args.role in REVIEWS:
+            tests_text = redact(write_handoff.read_arg(args.test_output)) if args.test_output else ""
+            prompt_file = prompt_file or _write(log_dir / "request.md", review_request(
+                brief, args.role, args.relevant_file or [], tests_text, args.style_skipped, config, root))
+            if engine == "openrouter":
+                argv = [sys.executable, str(SCRIPTS / "review_run.py"), str(prompt_file)]
+        elif args.role == "research" and engine == "openrouter":
+            argv = [sys.executable, str(SCRIPTS / "research_run.py"), "--query-file", str(_write(log_dir / "query.txt", query)),
+                    "--model", routed["model"]] + (["--effort", routed["effort"]] if routed["effort"] else [])
+        elif args.role == "research":
+            env["CODEX_SEARCH"] = "1"
+            prompt_file = _write(log_dir / "prompt.md", (
+                f"Task ({args.task_route}): {brief}\n" + (f"Research question: {query}\n" if query else "") +
+                "\nFind the outside knowledge this task needs (current docs, API facts, recent changes) and return a short "
+                "sourced report. Search only with generic queries: never include code, paths, project names or secrets."))
         else:
-            prompt_file = _write(log_dir / "prompt.md", brief)
+            prompt_file = prompt_file or _write(log_dir / "prompt.md", brief)
         code, answer = run_wrapper(engine, routed, prompt_file, "workspace-write" if args.role in WRITES else "read-only",
-                                   log_dir, {})
+                                   log_dir, env, argv)
         result["files_changed"] = changed_files(before, snapshot(root))
         if code in (42, 44):
             events.append({"from": engine, "to": None, "reason": _limit(engine, code, log_dir, args.task_id)})
             tried.append(engine)
-            name = "Codex" if engine == "codex" else "OpenRouter"
-            handoff = _handoff(args, log_dir, engine, brief,
-                               f"{name} stopped at its usage limit; any partial changes are in the current diff.",
-                               brief, name=f"handoff-{engine}.md", source=engine)
+            if args.role == "implementation":
+                name = "Codex" if engine == "codex" else "OpenRouter"
+                handoff = _handoff(args, log_dir, engine, brief,
+                                   f"{name} stopped at its usage limit; any partial changes are in the current diff.",
+                                   brief, name=f"handoff-{engine}.md", source=engine)
             continue
         if code == 43:
             run = _paused(log_dir)
@@ -275,6 +360,12 @@ def step(args: argparse.Namespace) -> dict:
         _state_cmd("record-result", "--engine", engine, "--task-id", args.task_id, "--status", "success" if code == 0 else "failed")
         if code != 0:
             return dict(result, status="failed", error=redact(_tail(log_dir / "err", 1500) or answer[-1500:]))
+        if args.role in REVIEWS:
+            findings = parse_findings(answer)
+            if findings is None:
+                return dict(result, status="failed", requires_human_review=True,
+                            error="the reviewer returned no findings JSON; its answer is in log_dir")
+            return dict(result, status="done", findings=sorted(findings, key=_rank))
         result = dict(result, status="done", answer=answer)
         if args.role == "implementation" and not args.no_tests:
             result = _fix_pass(args, config, routed, result, brief, before)
@@ -298,6 +389,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--relevant-file", action="append")
     p.add_argument("--exclude-engine", action="append")
     p.add_argument("--no-tests", action="store_true")
+    p.add_argument("--implementation-model", action="append", help="review/style: every model that wrote code")
+    p.add_argument("--style-skipped", action="store_true", help="the main review also covers style")
+    p.add_argument("--test-output", help="review/style: test output; @file reads a file")
+    p.add_argument("--query", help="research: the generic query; @file reads a file")
     p.add_argument("--limited-engine", choices=ENGINES, help="a Claude agent the caller ran hit its usage limit")
     p.add_argument("--completed", help="with --limited-engine: work done so far; @file reads a file")
     p.add_argument("--remaining", help="with --limited-engine: work left; @file reads a file")
