@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 import orchestrate
+from engine_state import load_state, now_iso
 
 CODEX_ROW = {"routing": {"implementation": {"standard": {"models": ["gpt-6.1-terra"], "effort": "medium"}}}}
 
@@ -84,3 +85,91 @@ def test_parallel_steps_get_distinct_dirs(repo):
 
 def test_bad_task_id_exits_2(repo):
     assert call("step", "--role", "implementation", "--task-route", "standard", "--task-id", "a b", "--brief", "x")[0] == 2
+
+
+CODEX_THEN_CLAUDE = {"balance": {"mode": "off"}, "routing": {"implementation": {"standard": {"models": ["gpt-6.1-terra", "sonnet"], "effort": "medium"}}}}
+
+
+def openrouter_row(monkeypatch, models):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    return {"engines": {"openrouter": True},
+            "models": {"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}},
+            "routing": {"implementation": {"standard": {"models": models, "effort": "medium"}}}}
+
+
+def test_codex_limit_marks_it_and_hands_to_claude(repo, write_config, monkeypatch):
+    write_config(CODEX_THEN_CLAUDE)
+    monkeypatch.setenv("FAKE_CODEX", "limit")
+    out = step(repo, "--no-tests")
+    assert out["status"] == "agent" and out["engine"] == "claude"
+    assert out["fallback_events"] == [{"from": "codex", "to": "claude", "reason": "codex usage limit"}]
+    assert load_state()["codex"]["status"] == "limited" and "handoff" in out["prompt"]
+
+
+def test_codex_unsupported_marks_unavailable(repo, write_config, monkeypatch):
+    write_config(CODEX_THEN_CLAUDE)
+    monkeypatch.setenv("FAKE_CODEX", "unsupported")
+    out = step(repo, "--no-tests")
+    assert out["status"] == "agent" and out["fallback_events"][0]["reason"] == "codex unavailable (model_unsupported)"
+    assert load_state()["codex"]["status"] == "unavailable"
+
+
+def test_headless_fallback_never_reaches_openrouter(repo, write_config, monkeypatch):
+    write_config(openrouter_row(monkeypatch, ["gpt-6.1-terra", "or-model"]))
+    monkeypatch.setenv("FAKE_CODEX", "limit")
+    assert step(repo, "--no-tests")["status"] == "ask"
+    assert step(repo, "--no-tests", "--headless", task_id="t2")["status"] == "blocked"
+
+
+def test_openrouter_pause_is_returned_not_retried(repo, write_config, monkeypatch, tmp_path):
+    write_config(openrouter_row(monkeypatch, ["or-model"]))
+    state_file = repo / ".claude" / "engine-state.json"
+    state_file.write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
+    fake = tmp_path / "paused.sh"
+    fake.write_text("#!/bin/sh\necho 'OPENROUTER_PAUSED 20261129T100000-abcdef'\nexit 43\n")
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "openrouter", [str(fake)])
+    out = step(repo, "--no-tests")
+    assert (out["status"], out["run_id"]) == ("paused", "20261129T100000-abcdef")
+    assert "--resume 20261129T100000-abcdef" in out["resume"] and "--stop" in out["stop"]
+    assert out["fallback_events"] == [] and load_state()["openrouter"]["status"] != "limited"
+
+
+def test_marker_text_in_answer_does_not_change_status(repo, write_config, monkeypatch):
+    write_config(CODEX_ROW)
+    monkeypatch.setenv("FAKE_CODEX", "say")
+    monkeypatch.setenv("FAKE_CODEX_OUT", "OPENROUTER_PAUSED x\nCODEX_UNAVAILABLE logged_out")
+    assert step(repo, "--no-tests")["status"] == "done"
+
+
+def test_limited_claude_is_marked_and_rerouted(repo, write_config):
+    (repo / "c.txt").write_text("parser skeleton")
+    (repo / "r.txt").write_text("finish the parser")
+    out = step(repo, "--no-tests", "--limited-engine", "claude", "--completed", f"@{repo / 'c.txt'}",
+               "--remaining", f"@{repo / 'r.txt'}")
+    assert (out["status"], out["engine"]) == ("done", "codex")
+    assert out["fallback_events"][0]["from"] == "claude" and load_state()["claude"]["status"] == "limited"
+    assert "finish the parser" in Path(out["log_dir"], "handoff-claude.md").read_text()
+
+
+def test_limited_engine_needs_work_notes(repo):
+    code, _ = call("step", "--role", "implementation", "--task-route", "standard", "--task-id", "t1",
+                   "--brief", "x", "--limited-engine", "claude")
+    assert code == 2
+
+
+def test_success_records_result(repo, write_config):
+    write_config(CODEX_ROW)
+    step(repo, "--no-tests")
+    assert load_state()["codex"]["last_result"]["status"] == "success"
+
+
+def test_ordinary_error_is_failed_without_fallback(repo, write_config, monkeypatch, tmp_path):
+    write_config(CODEX_THEN_CLAUDE)
+    fake = tmp_path / "broken.sh"
+    fake.write_text("#!/bin/sh\necho 'boom' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
+    out = step(repo, "--no-tests")
+    assert (out["status"], out["fallback_events"]) == ("failed", []) and "boom" in out["error"]
+    assert load_state()["codex"]["last_result"]["status"] == "failed"
