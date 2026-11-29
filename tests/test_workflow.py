@@ -836,3 +836,13 @@ def test_unavailable_codex_review_falls_back_and_is_marked(repo, monkeypatch):
     assert result["fallback_events"][-1]["reason"] == "codex unavailable (logged_out)"
     codex = state(repo)["codex"]
     assert codex["status"] == "unavailable" and "logged_out" in codex["last_error"]
+
+
+def test_runner_crash_after_implementation_degrades_to_human_review(repo, write_config):
+    """A crash in a later step (here the review request builder) must not abort the task after code changed."""
+    write_config({"balance": {"mode": "off"}, "paths": {"exclude": 5}})
+    out = run(repo, {"task": "add unit tests for parser", "agents": {
+        "scout": {"files": ["parser.py"], "impact": "small"}, "implement:claude": DONE, "review:style": NO_FINDINGS}})
+    result = out["result"]
+    assert result["implementation_engine"] == "claude" and result["review_engine"] == "none"
+    assert result["requires_human_review"] is True and result["review_findings"] == []

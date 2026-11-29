@@ -326,7 +326,13 @@ async function runStep(role, phaseName, o = {}) {
   if (role === 'implementation') flags += ' --no-tests'  // the workflow runs its own test-and-fix ladder
   lines.push(`${PY('orchestrate.py')} step --role ${role} --task-route ${ROUTE}${ROUTE_FLAGS}${flags}`)
   const r = await bash(script(lines), `step:${role}`, phaseName, 600000)
-  if (r.exit_code !== 0) throw new Error(`orchestrate.py step exited ${r.exit_code}: ${r.stderr.slice(-500)}`)
+  if (r.exit_code !== 0) {
+    const error = `orchestrate.py step exited ${r.exit_code}: ${r.stderr.slice(-500)}`
+    // Only implementation aborts: a later step failing must leave the changed work for a human, not lose it.
+    if (role === 'implementation') throw new Error(error)
+    log(error)
+    return { status: 'failed', engine: 'none', model: '', effort: '', error, fallback_events: [] }
+  }
   const s = parseJson(r.stdout, `step:${role}`)
   for (const e of s.fallback_events || []) {
     fallbackEvents.push({ phase: o.eventPhase || role, ...e, ...(role === 'implementation' && s.handoff ? { handoff: s.handoff } : {}) })
