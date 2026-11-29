@@ -18,21 +18,6 @@ DONE = {"status": "done", "summary": "implemented", "files_changed": ["app.py"],
 NO_FINDINGS = {"findings": []}
 
 
-@pytest.fixture
-def repo(project, monkeypatch, tmp_path_factory):
-    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
-    bin_dir = tmp_path_factory.mktemp("bin")
-    codex = bin_dir / "codex"
-    # Fake Codex: behaviour chosen by FAKE_CODEX=ok|limit|unsupported; FAKE_SLEEP delays it.
-    codex.write_text('#!/bin/sh\nif [ "$FAKE_CODEX" = limit ]; then echo "You have hit your usage limit" >&2; exit 1; fi\n'
-                     'if [ "$FAKE_CODEX" = unsupported ]; then echo "The \'gpt-x\' model is not supported when using Codex '
-                     'with a ChatGPT account." >&2; exit 1; fi\n'
-                     'sleep "${FAKE_SLEEP:-0}"\necho "changed app.py" > app.py\necho "codex done"\n')
-    codex.chmod(0o755)
-    monkeypatch.setenv("CODEX_BIN", str(codex))
-    return project
-
-
 def run(project, scenario):
     out = subprocess.run(["node", str(ROOT / "tests" / "workflow_harness.mjs"), str(project), json.dumps(scenario)],
                          capture_output=True, text=True, timeout=60)
