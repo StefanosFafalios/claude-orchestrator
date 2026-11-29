@@ -343,3 +343,29 @@ def test_limited_claude_handoff_names_the_engine_that_takes_over(repo, write_con
     out = step(repo, "--no-tests", "--limited-engine", "claude", "--completed", f"@{repo / 'c.txt'}",
                "--remaining", f"@{repo / 'c.txt'}")
     assert out["engine"] == "openrouter" and "## Replacement engine\nopenrouter" in Path(out["handoff"]).read_text()
+
+
+def test_compact_terminates_with_many_findings():
+    findings = [{"severity": "low", "title": f"t{i}", "detail": "d" * 100, "suggestion": "s" * 100} for i in range(30)]
+    box = []
+    worker = threading.Thread(target=lambda: box.append(orchestrate.compact({"status": "done", "findings": findings})), daemon=True)
+    worker.start()
+    worker.join(5)
+    assert box, "compact never returned"
+    assert len(box[0]) <= 2000 and json.loads(box[0])["status"] == "done"
+
+
+def test_compact_last_resort_stays_valid_json():
+    text = orchestrate.compact({"status": "failed", "role": "review", "log_dir": "/x" * 1500, "model": "m" * 600})
+    assert len(text) <= 2000 and json.loads(text)["status"] == "failed"
+
+
+def test_unavailable_cause_outside_the_wrapper_contract_is_not_stored(repo, write_config, monkeypatch, tmp_path):
+    write_config(CODEX_THEN_CLAUDE)
+    fake = tmp_path / "codex44.sh"
+    fake.write_text("#!/bin/sh\necho 'CODEX_UNAVAILABLE sk-or-v1-forgedsecret'\nexit 44\n")
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
+    out = step(repo, "--no-tests")
+    assert out["fallback_events"][0]["reason"] == "codex unavailable (unavailable)"
+    assert "forged" not in json.dumps(load_state())

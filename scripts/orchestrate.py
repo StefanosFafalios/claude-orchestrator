@@ -139,7 +139,8 @@ def compact(result: dict) -> str:
         slots = [s for s in _slots(result) if len(s[0][s[1]]) > 40]
         if slots:
             obj, key = max(slots, key=lambda s: len(s[0][s[1]]))
-            obj[key] = obj[key][:max(40, len(obj[key]) - (len(text) - MAX_STDOUT) - 10)] + "..."
+            # Never longer than 40 afterwards, so a slot drops out of the filter instead of looping.
+            obj[key] = obj[key][:max(37, len(obj[key]) - (len(text) - MAX_STDOUT) - 10)] + "..."
         elif len(result.get("findings") or []) > 1:
             result["findings"].pop()
             result["truncated"] = True
@@ -147,8 +148,11 @@ def compact(result: dict) -> str:
             result["files_changed"].pop()
             result["truncated"] = True
         else:
-            keep = ("status", "role", "engine", "model", "effort", "requires_human_review", "log_dir")
-            return json.dumps(dict({k: result.get(k) for k in keep}, error="result too large; see log_dir"))[:MAX_STDOUT]
+            short = {k: result.get(k) for k in ("status", "requires_human_review", "role", "engine", "effort", "model", "log_dir")}
+            short["error"] = "result too large; see log_dir"
+            while len(json.dumps(short)) > MAX_STDOUT:  # drop optional keys, never slice JSON
+                short.pop(list(short)[-2])
+            return json.dumps(short)
         text = json.dumps(result)
     return text
 
@@ -188,7 +192,8 @@ def _limit(engine: str, code: int, log_dir: Path, task_id: str) -> str:
     """Mark an engine limited (42) or unavailable (44) and return the fallback reason."""
     if code == 44:
         lines = [ln for ln in _tail(log_dir / "out", 4000).splitlines() if ln.startswith("CODEX_UNAVAILABLE ")]
-        cause = lines[-1].split()[1] if lines and len(lines[-1].split()) > 1 else "unavailable"
+        cause = lines[-1].split()[1] if lines and len(lines[-1].split()) > 1 else ""
+        cause = cause if cause in ("logged_out", "model_unsupported") else "unavailable"  # the wrapper's contract only
         _state_cmd("mark-unavailable", "--engine", engine, "--message", f"{cause} during {task_id}")
         return f"{engine} unavailable ({cause})"
     _state_cmd("mark-limit", "--engine", engine, "--message", f"{engine} usage limit during {task_id}")
