@@ -27,7 +27,8 @@ import time
 from datetime import datetime
 
 import model_map
-from engine_state import ENGINES, ConfigError, effective_status, engine_enabled, load_config, load_synced_state
+from engine_state import (ENGINES, ConfigError, effective_status, engine_enabled, load_config, load_synced_state,
+                          project_dir)
 
 DEFAULT_BALANCED = ("standard", "complex")
 
@@ -94,6 +95,9 @@ def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str 
     config = engines.config
     if not engines.enabled["openrouter"] or "openrouter" in exclude or engines.status["openrouter"] == "limited":
         return None, ""
+    # A run paused over budget awaits the owner's continue/stop (openrouter_run.py): no new spend on top.
+    if any((project_dir() / ".claude" / "orchestrator" / "openrouter-runs").glob("*/paused.json")):
+        return None, ""
     model = next((m for m in model_ids if model_map.engine_name(config, m, "openrouter")), None)
     if not model:
         return None, ""
@@ -101,6 +105,10 @@ def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str 
     subs = [e for e in SUBSCRIPTIONS if engines.enabled[e] and e not in exclude and engines.status[e] != "limited"
             and any(model_map.engine_name(config, m, e) for m in model_ids)]
     if any(engines.remaining(e) > ask for e in subs):
+        return None, ""
+    # Offering OpenRouter for a row a subscription serves is a fallback: honour fallback.<engine>_to_openrouter.
+    serving = [e for e in SUBSCRIPTIONS if engines.enabled[e] and any(model_map.engine_name(config, m, e) for m in model_ids)]
+    if serving and not any(engines.fallback_allowed(e, "openrouter") for e in serving):
         return None, ""
     return model, (f"subscriptions at or below {ask:g}% remaining" if subs else "no subscription engine serves this row")
 

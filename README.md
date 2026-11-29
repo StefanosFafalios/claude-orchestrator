@@ -251,7 +251,9 @@ serves a step (Fable), or every subscription that does is at or below
 session asks you: OpenRouter, the nearly-out subscription, or stop. A yes
 (`engine_state.py approve-openrouter --task-id <id>`) covers that task for 12 hours, except its reviewers: an OpenRouter reviewer (main or style) is always
 asked for separately (`--role review`). Headless runs
-(`/smart-task`) never ask, so they never use OpenRouter without a stored yes. The cheap
+(`/smart-task`) never ask, so they never use OpenRouter without a stored yes. No offer
+appears while an OpenRouter run is paused over budget, or when `fallback.claude_to_openrouter`
+(or `codex_to_openrouter`) is `false` for every subscription serving the step. The cheap
 OpenRouter decider runs on a standing yes. When all are constrained, the engine with the most remaining quota does one atomic task and a human
 reviews. Full table:
 [`skills/cost-aware-orchestration/references/routing-policy.md`](skills/cost-aware-orchestration/references/routing-policy.md).

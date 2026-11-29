@@ -434,6 +434,31 @@ def test_task_approval_never_covers_the_reviewer(config, monkeypatch):
     assert (result["engine"], result["model"]) == ("openrouter", "vendor/or-model")
 
 
+def test_fallback_to_openrouter_off_stops_offers_for_low_subscriptions(config, monkeypatch):
+    or_first(config, monkeypatch, "scout", "complex")
+    config["fallback"] = {"claude_to_openrouter": False, "codex_to_openrouter": False}
+    s = state(claude="near_limit", claude_pct=4, codex="limited", codex_pct=0)
+    assert "openrouter_offer" not in route("scout", "complex", config, s)
+    config["fallback"]["claude_to_openrouter"] = True
+    assert "openrouter_offer" in route("scout", "complex", config, s)
+
+
+def test_fallback_switches_do_not_hide_openrouter_only_rows(config, monkeypatch):
+    """Nothing falls back when no subscription serves the row: the offer stays."""
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    config["fallback"] = {"claude_to_openrouter": False, "codex_to_openrouter": False}
+    assert "openrouter_offer" in route("scout", "complex", config, state())
+
+
+def test_paused_openrouter_run_stops_new_offers(config, monkeypatch, project):
+    """A run paused over budget awaits the owner's continue/stop: no new spend on top."""
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    run = project / ".claude" / "orchestrator" / "openrouter-runs" / "20261129T100000-abcdef"
+    run.mkdir(parents=True)
+    (run / "paused.json").write_text("{}")
+    assert "openrouter_offer" not in route("scout", "complex", config, state())
+
+
 def test_openrouter_only_row_returns_offer(config, monkeypatch):
     or_first(config, monkeypatch, "scout", "complex", only=True)
     result = route("scout", "complex", config, state())

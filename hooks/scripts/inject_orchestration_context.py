@@ -188,6 +188,21 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
     rows = [row for row, *_ in built]
     used = set().union(*(b[1] for b in built))
     delegated = {b[2] for b in built}
+    type_lines = []
+    if has_type_rows(config):
+        for tier, (_, _, base_impl, base_steps) in zip(tiers[floor:], built):
+            base = {step.partition("=")[0]: step for step in base_steps}
+            for kind in type_kinds(config, tier):
+                typed, typed_used, impl, steps = steps_for(tier, config, state, task_key, permission_mode, kind)
+                used |= typed_used
+                delegated.add(impl)
+                if impl is None and tier != "trivial":
+                    if base_impl is not None:
+                        type_lines.append(f"{tier}/{kind}: {typed[len(tier) + 2:]}")
+                    continue
+                changed = [step for step in steps if base.get(step.partition("=")[0]) != step]
+                if changed:
+                    type_lines.append(f"{tier}/{kind}: {'; '.join(changed)}.")
     lines.append(f"Agents are {PLUGIN}:<name>.")
     lines.append(f"Test: {config['commands'].get('test') or 'none configured'}.")
     if "codex" in used:
@@ -201,29 +216,17 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
         lines.append(f"Supercritical task id {task_key}: before the first top-model step ask the user which effort (low|medium|high|xhigh|max; cost rises steeply), then run engine_state.py set-effort --task-id {task_key} --effort <e>. Route its sub-tasks with route_engine.py --task-id <sub> --parent-task-id {task_key} --permission-mode {permission_mode or 'default'}.")
     elif any(row.startswith("supercritical:") for row in rows):
         lines.append(f"Supercritical {task_key}: user-named effort: engine_state.py set-effort --task-id {task_key} --effort <e>; route with that --task-id.")
-    if any("ask:OpenRouter" in row for row in rows):
+    shown = rows + type_lines  # a type row's offer needs the same ask and run lines
+    if any("ask:OpenRouter" in row for row in shown):
         lines.append(f"ask:OpenRouter = pay per use, never without a yes: AskUserQuestion (OpenRouter <model> / subscription route if shown / stop); on yes run engine_state.py approve-openrouter --task-id {task_key} (plus --role review for a review offer: a task's yes never covers its reviewers, main or style), then route_engine.py with that --task-id.")
     lines.extend(rows)
     if "research" in config["routing"]:
-        extra = (" Codex: CODEX_SEARCH=1, read-only." if any("research=Codex" in row for row in rows) else "") + (
-            " OpenRouter: research_run.py --query-file <f> --model <m>." if any(re.search(r"research=(ask:)?OpenRouter", row) for row in rows) else "")
+        extra = (" Codex: CODEX_SEARCH=1, read-only." if any("research=Codex" in row for row in shown) else "") + (
+            " OpenRouter: research_run.py --query-file <f> --model <m>." if any(re.search(r"research=[^;]*OpenRouter", row) for row in shown) else "")
         lines.append("Needs outside facts (non-trivial): researcher agent per research= first; generic query (no code/paths/names)." + extra)
-    if has_type_rows(config):
-        type_lines = []
-        for tier, (_, _, base_impl, base_steps) in zip(tiers[floor:], built):
-            base = {step.partition("=")[0]: step for step in base_steps}
-            for kind in type_kinds(config, tier):
-                typed, _, impl, steps = steps_for(tier, config, state, task_key, permission_mode, kind)
-                if impl is None and tier != "trivial":
-                    if base_impl is not None:
-                        type_lines.append(f"{tier}/{kind}: {typed[len(tier) + 2:]}")
-                    continue
-                changed = [step for step in steps if base.get(step.partition("=")[0]) != step]
-                if changed:
-                    type_lines.append(f"{tier}/{kind}: {'; '.join(changed)}.")
-        if type_lines:
-            lines.append("Types (only if clearly one): frontend, debug, refactor, tests, docs: state route=<tier>/<type>, use its <tier>/<type> line.")
-            lines.extend(type_lines)
+    if type_lines:
+        lines.append("Types (only if clearly one): frontend, debug, refactor, tests, docs: state route=<tier>/<type>, use its <tier>/<type> line.")
+        lines.extend(type_lines)
     lines.append("Tier change mid-task: switch rows, hand over via handoff; never downgrade critical. Multi-task plans: one --task-id per task.")
     lines.append("Never hand a step to a running agent on another model. Agent refused: apply its fix; \"no verdict\": re-issue unchanged.")
     lines.append("Visibility: one line per step on what starts and why. Codex: Bash run_in_background, await its notice, don't read output early. Relay approach and key decisions in <=3 bullets.")

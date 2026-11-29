@@ -360,6 +360,28 @@ def test_openrouter_only_review_shows_ask(project, write_config, monkeypatch):
     assert "approve-openrouter" in text and "--role review" in text
 
 
+def test_type_row_offer_gets_ask_and_run_lines(project, write_config, monkeypatch):
+    """Only a type row offers OpenRouter: the session still needs the ask and run lines."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config({"engines": {"codex": False, "openrouter": True}, "balance": {"mode": "off"},
+                  "models": {"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}},
+                  "routing": {"implementation": {"standard": {"types": {"frontend": {"models": ["or-model"], "effort": "medium"}}}}}})
+    text = context(project, "add a button")
+    assert "standard/frontend: implement=ask:OpenRouter/vendor/model/medium" in text
+    assert "approve-openrouter" in text and "OpenRouter: write_handoff.py" in text
+
+
+def test_research_on_claude_with_offer_keeps_openrouter_hint(project, write_config, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config({"engines": {"codex": False, "openrouter": True}, "balance": {"mode": "off"},
+                  "models": {"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}},
+                  "routing": {"research": {"standard": {"models": ["haiku", "or-model"], "effort": "low"}}}})
+    (project / ".claude" / "engine-state.json").write_text(json.dumps({"claude": {"status": "near_limit", "remaining_pct": 4}}))
+    text = context(project, "add a button")
+    assert "research=haiku/low or ask:OpenRouter/vendor/model/low" in text
+    assert "research_run.py --query-file" in text
+
+
 def test_no_ask_line_without_offer(project, write_config, monkeypatch):
     write_config({"engines": {"openrouter": True}})
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")

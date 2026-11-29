@@ -31,7 +31,7 @@ subscriptions are at or below 5% remaining.
 - Bump `.claude-plugin/plugin.json` 0.16.1 → 0.17.0.
 - Tests never touch the network or the real `claude`/`codex`.
 - Verification:
-  - `~/anaconda3/bin/python3 -m pytest -q` (about 200 s; system python lacks pytest)
+  - `python3 -m pytest -q` (about 200 s; system python lacks pytest)
   - `ruff check .`
   - `shellcheck scripts/*.sh`
 
@@ -280,6 +280,6 @@ The adaptive split: delete the `if "openrouter" in healthy:` block. OpenRouter i
   row model or all of them are at or below `thresholds.openrouter_ask_pct` (5%) remaining.
   Bump `plugin.json` to 0.17.0.
 - [ ] **Step 4: Run the full verification.** Run
-  `~/anaconda3/bin/python3 -m pytest -q && ruff check . && shellcheck scripts/*.sh`.
+  `python3 -m pytest -q && ruff check . && shellcheck scripts/*.sh`.
   Expect: all pass.
 - [ ] **Step 5: Commit.** `git commit -m "Approve OpenRouter per task in workflow tests; document subscription-first routing"`
