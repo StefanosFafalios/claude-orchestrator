@@ -38,8 +38,12 @@ project's `.claude/orchestrator.config.json`.
 `scripts/engine_state.py` owns config loading, state I/O and secret redaction; the
 other scripts and hooks import from it rather than re-implementing them.
 `scripts/model_map.py` resolves the model-centric capability map (`models`, `routing`),
-including optional task-type sub-rows. In the adaptive split OpenRouter only takes a row model
-that no healthy Claude or Codex engine serves (a later one in the row if needed).
+including optional task-type sub-rows. Claude and Codex (prepaid subscriptions) are chosen first and
+share the adaptive split; OpenRouter is never picked without the owner's yes (a per-task
+`engine_state.py approve-openrouter`, valid 12 hours, or the decider's standing approval; the reviewers (main and
+style) need their own yes, `--role review`). The router offers it
+(`openrouter_offer`) when no subscription engine serves a row model or all that do are at or below
+`thresholds.openrouter_ask_pct` (5%) remaining; headless routes never offer.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run

@@ -8,8 +8,13 @@ Reads the merged configuration and ``.claude/engine-state.json`` and prints JSON
 Each role and task route has a routing row of canonical model ids in preference order
 (``model_map``); an engine serves a model when the model's ``engines`` map names it.
 Reviews take a model other than the implementer's that scores at least as high. With
-``balance.mode`` ``adaptive`` and a ``--task-id``, healthy engines share balanced routes
-in proportion to their distance from the near-limit line.
+``balance.mode`` ``adaptive`` and a ``--task-id``, healthy Claude and Codex share balanced
+routes in proportion to their distance from the near-limit line.
+
+Subscriptions (Claude, Codex) are prepaid; OpenRouter bills per token and is never picked
+without the owner's yes (``engine_state.py approve-openrouter --task-id``). When no
+subscription engine above ``thresholds.openrouter_ask_pct`` serves the row, the result
+carries ``openrouter_offer`` for the session to ask about.
 """
 
 from __future__ import annotations
@@ -18,6 +23,8 @@ import argparse
 import hashlib
 import json
 import sys
+import time
+from datetime import datetime
 
 import model_map
 from engine_state import ENGINES, ConfigError, effective_status, engine_enabled, load_config, load_synced_state
@@ -25,6 +32,8 @@ from engine_state import ENGINES, ConfigError, effective_status, engine_enabled,
 DEFAULT_BALANCED = ("standard", "complex")
 
 
+SUBSCRIPTIONS = ("claude", "codex")
+APPROVAL_HOURS = 12  # one working stretch of a task; a reused task id never inherits an old yes
 SIMILAR_POINTS = 3  # a reviewer this close to the implementer counts as similar
 
 
@@ -72,12 +81,46 @@ def _pick_weighted(engines: Engines, healthy: list[str], task_key: str) -> tuple
     return engine, f"adaptive split (headroom {detail})"
 
 
+def _fresh(stamp: str | None) -> bool:
+    """An OpenRouter approval holds for ``APPROVAL_HOURS``; an unreadable one never does."""
+    try:
+        return time.time() - datetime.fromisoformat(stamp).timestamp() < APPROVAL_HOURS * 3600
+    except (TypeError, ValueError):
+        return False
+
+
+def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str | None, str]:
+    """The row model to offer on OpenRouter and why, or ``(None, "")``."""
+    config = engines.config
+    if not engines.enabled["openrouter"] or "openrouter" in exclude or engines.status["openrouter"] == "limited":
+        return None, ""
+    model = next((m for m in model_ids if model_map.engine_name(config, m, "openrouter")), None)
+    if not model:
+        return None, ""
+    ask = config["thresholds"]["openrouter_ask_pct"]
+    subs = [e for e in SUBSCRIPTIONS if engines.enabled[e] and e not in exclude and engines.status[e] != "limited"
+            and any(model_map.engine_name(config, m, e) for m in model_ids)]
+    if any(engines.remaining(e) > ask for e in subs):
+        return None, ""
+    return model, (f"subscriptions at or below {ask:g}% remaining" if subs else "no subscription engine serves this row")
+
+
 def _select(engines: Engines, model_ids: list[str], task_key: str | None = None, split: bool = False,
-            exclude: tuple = (), route_name: str = "") -> dict | None:
-    """Pick the engine and model for a preference-ordered model list, or None."""
+            exclude: tuple = (), route_name: str = "", allow_openrouter: bool = False) -> dict | None:
+    """Pick the engine and model for a preference-ordered model list, or None (an offer may remain)."""
+    offer, why = _offer(engines, model_ids, exclude)
+    if offer and allow_openrouter:
+        return {"engine": "openrouter", "model_id": offer, "reason": f"approved OpenRouter ({why})"}
+    picked = _pick(engines, model_ids, task_key, split, exclude, route_name)
+    return dict(picked or {}, offer=offer, offer_reason=why) if offer else picked
+
+
+def _pick(engines: Engines, model_ids: list[str], task_key: str | None, split: bool, exclude: tuple,
+          route_name: str) -> dict | None:
+    """The best subscription engine and model for the row, or None."""
     config = engines.config
     serving = {}
-    for engine in ENGINES:
+    for engine in SUBSCRIPTIONS:
         model = next((m for m in model_ids if engines.enabled[engine] and model_map.engine_name(config, m, engine)), None)
         if model:
             serving[engine] = model
@@ -96,15 +139,6 @@ def _select(engines: Engines, model_ids: list[str], task_key: str | None = None,
     if healthy:
         if (split and task_key and balance.get("mode", "adaptive") == "adaptive" and len(healthy) >= 2
                 and route_name in balance.get("routes", DEFAULT_BALANCED)):
-            if "openrouter" in healthy:
-                served_elsewhere = {m for m in model_ids for e in healthy if e != "openrouter"
-                                    and model_map.engine_name(config, m, e)}
-                candidate = next((m for m in model_ids if m not in served_elsewhere
-                                  and model_map.engine_name(config, m, "openrouter")), None)
-                if candidate:
-                    candidates["openrouter"] = candidate
-                else:
-                    healthy.remove("openrouter")
             engine, reason = _pick_weighted(engines, healthy, task_key)
         else:
             engine = min(healthy, key=lambda e: model_ids.index(candidates[e]))
@@ -119,10 +153,20 @@ def _select(engines: Engines, model_ids: list[str], task_key: str | None = None,
 
 
 def _result(config: dict, picked: dict | None, effort: str, per_model: dict | None = None) -> dict:
-    if not picked:
-        return _none("no engine available (limited, disabled, excluded or fallback not allowed)")
+    picked = picked or {}
+    offer = picked.get("offer")
+    if "engine" not in picked:
+        result = _none("no engine available (limited, disabled, excluded or fallback not allowed)")
+    else:
+        result = _engine_result(config, picked, (per_model or {}).get(picked["model_id"], effort))
+    if offer:
+        result["openrouter_offer"] = {"model": model_map.engine_name(config, offer, "openrouter"), "canonical_model": offer,
+                                      "effort": (per_model or {}).get(offer, effort), "reason": picked["offer_reason"]}
+    return result
+
+
+def _engine_result(config: dict, picked: dict, effort: str) -> dict:
     model_id = picked["model_id"]
-    effort = (per_model or {}).get(model_id, effort)
     return {"engine": picked["engine"], "model": model_map.engine_name(config, model_id, picked["engine"]),
             "effort": effort, "canonical_model": model_id, "reason": picked["reason"],
             "requires_human_review": picked.get("requires_human_review", False),
@@ -157,7 +201,8 @@ def _need_human(result: dict, human: bool) -> dict:
 
 def _route(role: str, task_route: str, config: dict, state: dict, task_key: str | None = None,
           implementation_model: str | list | None = None, exclude: tuple = (), parent_task_id: str | None = None,
-          permission_mode: str | None = None, headless: bool = False, task_type: str | None = None) -> dict:
+          permission_mode: str | None = None, headless: bool = False, task_type: str | None = None,
+          allow_openrouter: bool = False) -> dict:
     """``implementation_model`` is one model or every model that wrote code (a fix escalation adds
     one); ``"auto"`` derives the implementer from ``task_key``."""
     if (role, task_route) in model_map.UNUSED:
@@ -165,6 +210,10 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
     if role == "research" and role not in config["routing"]:
         return _none("the config has no routing.research row", human=False)
     engines = Engines(config, state)
+    approvals = state.get("openrouter_approvals", {})
+    allow = allow_openrouter or any(_fresh(approvals.get(k)) for k in (task_key, parent_task_id) if k)
+    # The reviewer needs its own yes (``--role review``); ':' never appears in a task id.
+    review_allow = any(_fresh(approvals.get(f"{k}:review")) for k in (task_key, parent_task_id) if k)
     entry = dict(model_map.row(config, role, task_route, task_type))
     human = False
     per_model = entry.get("model_effort", {})
@@ -178,11 +227,12 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         entry["effort"] = efforts.get(task_key, efforts.get(parent_task_id, entry["effort"]))
     models = list(entry["models"])
     if role == "implementation":
-        return _result(config, _select(engines, models, task_key, True, tuple(exclude), task_route), entry["effort"], per_model)
+        return _result(config, _select(engines, models, task_key, True, tuple(exclude), task_route, allow),
+                       entry["effort"], per_model)
     if role == "review":
         writers = [implementation_model] if isinstance(implementation_model, str) else list(implementation_model or [])
-        writers = [route("implementation", task_route, config, state, task_key, task_type=task_type)["canonical_model"] if w == "auto" else w
-                   for w in writers]
+        writers = [route("implementation", task_route, config, state, task_key, task_type=task_type,
+                         allow_openrouter=allow)["canonical_model"] if w == "auto" else w for w in writers]
         impl_ids = {m for m in (_implementer(config, w) for w in writers if w) if m}
         others = [m for m in models if m not in impl_ids]
         bar = max((model_map.score(config, m) for m in impl_ids), default=None)
@@ -191,15 +241,24 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         tiers = [others] if bar is None else [
             [m for m in others if model_map.score(config, m) >= bar],
             [m for m in others if bar - SIMILAR_POINTS <= model_map.score(config, m) < bar], others]
+        offer = None
         for i, candidates in enumerate(tiers):
-            result = _result(config, _select(engines, candidates, exclude=tuple(exclude)), entry["effort"], per_model)
+            result = _result(config, _select(engines, candidates, exclude=tuple(exclude), allow_openrouter=review_allow),
+                             entry["effort"], per_model)
+            offer = offer or result.get("openrouter_offer")
             if result["engine"] != "none":
                 if i == 2:
                     result["requires_human_review"] = True
                     result["reason"] += "; no reviewer at least as capable as the implementer"
                 break
+        # A stronger reviewer offered on OpenRouter beats a silent fall to a weaker one: ask.
+        if offer and (result["engine"] == "none" or i == 2):
+            result["openrouter_offer"] = offer
         return _need_human(result, human)
-    result = _result(config, _select(engines, models, exclude=tuple(exclude)), entry["effort"], per_model)
+    # The style reviewer is a reviewer too: it rides the review yes, never the task's.
+    result = _result(config, _select(engines, models, exclude=tuple(exclude),
+                                     allow_openrouter=review_allow if role == "style_review" else allow),
+                     entry["effort"], per_model)
     if role == "style_review":
         # Skipping style review never needs a human: the main review covers it.
         if not config.get("review", {}).get("split", True):
@@ -211,10 +270,13 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
 
 def route(role: str, task_route: str, config: dict, state: dict, task_key: str | None = None,
           implementation_model: str | list | None = None, exclude: tuple = (), parent_task_id: str | None = None,
-          permission_mode: str | None = None, headless: bool = False, task_type: str | None = None) -> dict:
+          permission_mode: str | None = None, headless: bool = False, task_type: str | None = None,
+          allow_openrouter: bool = False) -> dict:
     """Route a role; when an unavailable engine would have served the row, say so in the reason."""
     result = _route(role, task_route, config, state, task_key, implementation_model, exclude, parent_task_id,
-                    permission_mode, headless, task_type)
+                    permission_mode, headless, task_type, allow_openrouter)
+    if headless:
+        result.pop("openrouter_offer", None)  # nobody to ask
     if result["engine"] == "none":
         return result
     models = model_map.row(config, role, task_route, task_type)["models"]

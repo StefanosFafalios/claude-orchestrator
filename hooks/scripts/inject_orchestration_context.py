@@ -88,16 +88,26 @@ def steps_for(tier: str, config: dict, state: dict, task_key: str, permission_mo
     if tier == "trivial":
         return "trivial: handle directly, lowest effort, no review.", set(), None, []
     impl = route("implementation", tier, config, state, task_key=task_key, task_type=task_type)
-    if impl["engine"] == "none":
+    offered = impl.get("openrouter_offer")
+    if impl["engine"] == "none" and not offered:
         return f"{tier}: No engine available ({impl['reason']}); do not start; ask user.", set(), None, []
-    review = route("review", tier, config, state, task_key=task_key, implementation_model=impl["model"],
+    review = route("review", tier, config, state, task_key=task_key,
+                   implementation_model=impl["model"] or offered["canonical_model"],
                    permission_mode=permission_mode, task_type=task_type)
-    style = route("style_review", tier, config, state, task_type=task_type)
-    docs = route("docs", tier, config, state, task_type=task_type)
+    # task_key on every role: a stored OpenRouter approval covers the task (its reviewers need their own).
+    style = route("style_review", tier, config, state, task_key=task_key, task_type=task_type)
+    docs = route("docs", tier, config, state, task_key=task_key, task_type=task_type)
+
+    def ask(offer: dict) -> str:
+        return f"ask:OpenRouter/{offer['model']}/{'ASK' if offer['effort'] == 'ask' else offer['effort']}"
 
     def choice(role: str, result: dict) -> str:
+        offer = result.get("openrouter_offer")
         if result["engine"] == "none":
-            return "none"
+            return ask(offer) if offer else "none"
+        return named(role, result) + (f" or {ask(offer)}" if offer else "")
+
+    def named(role: str, result: dict) -> str:
         engine = result["engine"]
         if engine == "claude":
             name = role
@@ -113,11 +123,11 @@ def steps_for(tier: str, config: dict, state: dict, task_key: str, permission_mo
     if "research" in config["routing"]:
         research = route("research", tier, config, state, task_key=task_key, task_type=task_type)
         # Mirrors researchPass's skip rule; not added to `results`: the research hint line covers its engine.
-        if research["engine"] != "none" and not research["requires_human_review"]:
+        if research.get("openrouter_offer") or (research["engine"] != "none" and not research["requires_human_review"]):
             shown = choice("researcher", research)
             steps.append(f"research={shown.partition('/')[2] if research['engine'] == 'claude' else shown}")
     if tier in ("complex", "critical", "supercritical"):
-        scout = route("scout", tier, config, state, task_type=task_type)
+        scout = route("scout", tier, config, state, task_key=task_key, task_type=task_type)
         arch = route("architecture", tier, config, state, task_key=task_key, permission_mode=permission_mode,
                      task_type=task_type)
         results += [scout, arch]
@@ -130,9 +140,11 @@ def steps_for(tier: str, config: dict, state: dict, task_key: str, permission_mo
     steps.append(f"style={choice('style-reviewer', style)}" if style["engine"] != "none"
                  else "review covers style")
     steps.append(f"docs={choice('doc-updater', docs)}")
-    if impl["requires_human_review"]:
+    if impl["requires_human_review"] and impl["engine"] != "none":  # an offer asks instead
         steps.insert(-1, "quota constrained: one atomic task, then human review")
-    return f"{tier}: " + "; ".join(steps) + ".", {r["engine"] for r in results}, impl["engine"], steps
+    # An offer needs the OpenRouter run line too: after a yes the session runs it.
+    used = {r["engine"] for r in results} | ({"openrouter"} if any(r.get("openrouter_offer") for r in results) else set())
+    return f"{tier}: " + "; ".join(steps) + ".", used, impl["engine"], steps
 
 
 def type_kinds(config: dict, tier: str) -> list:
@@ -189,10 +201,12 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
         lines.append(f"Supercritical task id {task_key}: before the first top-model step ask the user which effort (low|medium|high|xhigh|max; cost rises steeply), then run engine_state.py set-effort --task-id {task_key} --effort <e>. Route its sub-tasks with route_engine.py --task-id <sub> --parent-task-id {task_key} --permission-mode {permission_mode or 'default'}.")
     elif any(row.startswith("supercritical:") for row in rows):
         lines.append(f"Supercritical {task_key}: user-named effort: engine_state.py set-effort --task-id {task_key} --effort <e>; route with that --task-id.")
+    if any("ask:OpenRouter" in row for row in rows):
+        lines.append(f"ask:OpenRouter = pay per use, never without a yes: AskUserQuestion (OpenRouter <model> / subscription route if shown / stop); on yes run engine_state.py approve-openrouter --task-id {task_key} (plus --role review for a review offer: a task's yes never covers its reviewers, main or style), then route_engine.py with that --task-id.")
     lines.extend(rows)
     if "research" in config["routing"]:
         extra = (" Codex: CODEX_SEARCH=1, read-only." if any("research=Codex" in row for row in rows) else "") + (
-            " OpenRouter: research_run.py --query-file <f> --model <m>." if any("research=OpenRouter" in row for row in rows) else "")
+            " OpenRouter: research_run.py --query-file <f> --model <m>." if any(re.search(r"research=(ask:)?OpenRouter", row) for row in rows) else "")
         lines.append("Needs outside facts (non-trivial): researcher agent per research= first; generic query (no code/paths/names)." + extra)
     if has_type_rows(config):
         type_lines = []

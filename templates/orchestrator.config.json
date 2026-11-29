@@ -4,6 +4,7 @@
   },
   "thresholds": {
     "near_limit_pct": 25,
+    "openrouter_ask_pct": 5,
     "critical_limit_pct": 10
   },
   "commands": {

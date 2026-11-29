@@ -195,7 +195,7 @@ tiers and their default shape:
 | trivial | typo, rename, lookup | cheapest sufficient model, low effort | inline on Claude by default |
 | standard | feature, tests, docs | mid-size model, medium effort | |
 | complex | debugging, multi-file | mid-size model, high effort | may escalate a tier |
-| critical | production, security, migrations, auth/payment | strongest implementing model, high effort | architect plan required; only the strongest model implements: on another engine that serves it (OpenRouter) while Claude is constrained, else it stops for a human |
+| critical | production, security, migrations, auth/payment | strongest implementing model, high effort | architect plan required; only the strongest model implements: on another engine that serves it (OpenRouter, after your yes) while Claude is out, else it stops for a human |
 | supercritical | problems beyond known solutions, novel algorithms, root causes that beat a critical attempt | never (see below) | top model plans, maps tasks and reviews |
 
 Each routing row lists models in preference order (always a list, even for one model);
@@ -212,8 +212,8 @@ For example, `routing.implementation.complex.types.frontend` can be:
 Type rows require `models` and `effort`; `model_effort` is optional.
 
 **Adaptive split.** When several engines are healthy, standard and complex tasks are
-shared in proportion to each engine's headroom (remaining quota above the near-limit
-line). OpenRouter only gets a row model that no healthy Claude or Codex engine serves. For example,
+shared between Claude and Codex in proportion to each engine's headroom (remaining quota above
+the near-limit line). For example,
 Claude at 90% and Codex at 45% gives Codex about 24% of tasks. As
 one engine gets closer to its limit, more work goes to the others. The choice is a
 deterministic hash of the prompt and session, so the same prompt in a session routes the same way.
@@ -242,7 +242,17 @@ never touches the README, other docs, code or config, and never commits.
 When an engine is constrained (near limit or limited), its work goes to another usable
 engine at the equivalent tier. Critical implementation lists only the strongest
 implementing model, so it moves only to an engine that serves that same model (OpenRouter
-serves Opus); without one it stops for a human. When all are constrained, the engine with the most remaining quota does one atomic task and a human
+serves Opus, after your yes); without one it stops for a human.
+
+**Subscriptions first.** Claude and Codex are prepaid, so they are always tried first, in row
+order. OpenRouter bills per token and is never used without your yes: when no subscription
+serves a step (Fable), or every subscription that does is at or below
+`thresholds.openrouter_ask_pct` (5%) remaining, the route carries an `openrouter_offer` and the
+session asks you: OpenRouter, the nearly-out subscription, or stop. A yes
+(`engine_state.py approve-openrouter --task-id <id>`) covers that task for 12 hours, except its reviewers: an OpenRouter reviewer (main or style) is always
+asked for separately (`--role review`). Headless runs
+(`/smart-task`) never ask, so they never use OpenRouter without a stored yes. The cheap
+OpenRouter decider runs on a standing yes. When all are constrained, the engine with the most remaining quota does one atomic task and a human
 reviews. Full table:
 [`skills/cost-aware-orchestration/references/routing-policy.md`](skills/cost-aware-orchestration/references/routing-policy.md).
 

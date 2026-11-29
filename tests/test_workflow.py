@@ -8,6 +8,7 @@ import threading
 import time
 
 import pytest
+from engine_state import now_iso
 from conftest import ROOT
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -37,6 +38,20 @@ def run(project, scenario):
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
+
+
+def run_approved(project, scenario, review=False):
+    """``run`` with the owner's OpenRouter yes stored for the task (OpenRouter never runs without one);
+    ``review`` adds the reviewer's own yes."""
+    scenario.setdefault("args", {}).setdefault("task_id", "or-task")
+    path = project / ".claude" / "engine-state.json"
+    data = json.loads(path.read_text()) if path.exists() else {}
+    task_id = scenario["args"]["task_id"]
+    data.setdefault("openrouter_approvals", {})[task_id] = now_iso()
+    if review:
+        data["openrouter_approvals"][f"{task_id}:review"] = now_iso()
+    path.write_text(json.dumps(data))
+    return run(project, scenario)
 
 
 def labels(calls):
@@ -134,10 +149,10 @@ SCOUT_AGENTS = {"scout": {"files": ["parser.py"], "impact": "small"}, "implement
 
 
 def or_first_scout_and_style(write_config, monkeypatch, task_route):
-    """OpenRouter on, with the scout and style rows led by an OpenRouter-only model."""
+    """OpenRouter on, with OpenRouter-only scout and style rows (no subscription serves them)."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("OPENROUTER_POLL_SECONDS", "0.2")
-    cheap = {"models": ["or-cheap", "haiku"], "effort": "low"}
+    cheap = {"models": ["or-cheap"], "effort": "low"}
     write_config({"engines": {"openrouter": True}, "balance": {"mode": "off"},
                   "models": {"or-cheap": {"score": 60, "engines": {"openrouter": "vendor/cheap"}}},
                   "routing": {"scout": {task_route: cheap}, "style_review": {task_route: cheap}}})
@@ -147,7 +162,7 @@ def or_first_scout_and_style(write_config, monkeypatch, task_route):
 @pytest.mark.parametrize("task_route", ["standard", "complex"])
 def test_scout_and_style_review_run_on_openrouter(repo, write_config, monkeypatch, fake_openrouter, task_route):
     classification = or_first_scout_and_style(write_config, monkeypatch, task_route)
-    out = run(repo, {"task": "add unit tests for parser", "args": {"classification": classification}, "agents": SCOUT_AGENTS})
+    out = run_approved(repo, {"task": "add unit tests for parser", "args": {"classification": classification}, "agents": SCOUT_AGENTS}, review=True)
     calls = {c["label"]: c for c in out["calls"]}
     assert out["result"]["route"] == task_route
     assert "scout" not in calls and calls["scout:openrouter"]["exit_code"] == 0
@@ -161,16 +176,14 @@ def test_scout_and_style_review_run_on_openrouter(repo, write_config, monkeypatc
     assert "This is the style review" in style["prompt"]
 
 
-def test_scout_usage_limit_reroutes_to_claude(repo, write_config, monkeypatch, fake_openrouter):
+def test_scout_usage_limit_on_openrouter_marks_it_and_the_task_continues(repo, write_config, monkeypatch, fake_openrouter):
     fake_openrouter.key_data["limit_remaining"] = 0  # the runner refuses with exit 42
     classification = or_first_scout_and_style(write_config, monkeypatch, "standard")
-    out = run(repo, {"task": "add unit tests for parser", "args": {"classification": classification}, "agents": SCOUT_AGENTS})
-    calls = {c["label"]: c for c in out["calls"]}
-    assert calls["scout:openrouter"]["exit_code"] == 42
-    assert (calls["scout"]["agentType"], calls["scout"]["model"]) == ("cost-aware-orchestrator:scout", "haiku")
-    assert {"phase": "scout", "from": "openrouter", "to": "claude", "reason": "openrouter usage limit"} in out["result"]["fallback_events"]
+    out = run_approved(repo, {"task": "add unit tests for parser", "args": {"classification": classification}, "agents": SCOUT_AGENTS})
+    calls = out["calls"]
+    assert [c["exit_code"] for c in calls if c["label"] == "scout:openrouter"] == [42], "never retried on OpenRouter"
     assert state(repo)["openrouter"]["status"] == "limited"
-    assert calls["review:style"]["model"] == "haiku", "style review re-routed away from the limited engine"
+    assert "implement:claude" in labels(calls)
 
 
 def test_claude_only_scout_and_style_use_agents(repo, write_config):
@@ -200,12 +213,13 @@ def openrouter_docs(write_config, monkeypatch):
     monkeypatch.setenv("OPENROUTER_POLL_SECONDS", "0.2")
     write_config({"engines": {"openrouter": True}, "balance": {"mode": "off"},
                   "models": {"or-cheap": {"score": 60, "engines": {"openrouter": "vendor/cheap"}}},
-                  "routing": {"docs": {"standard": {"models": ["or-cheap", "haiku"], "effort": "low"}}}})
+                  "routing": {"docs": {"standard": {"models": ["or-cheap"], "effort": "low"}}}})
+
 
 
 def test_doc_updater_runs_on_openrouter_with_agent_rules(repo, write_config, monkeypatch, fake_openrouter):
     openrouter_docs(write_config, monkeypatch)
-    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    out = run_approved(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
     calls = {c["label"]: c for c in out["calls"]}
     assert "docs" not in calls and calls["docs:openrouter"]["exit_code"] == 0
     command = calls["docs:openrouter"]["command"]
@@ -223,22 +237,19 @@ def test_out_of_scope_docs_edit_needs_human_review(repo, write_config, monkeypat
     """The docs pass runs after review: an edit outside the AI-doc scope would otherwise land unreviewed."""
     openrouter_docs(write_config, monkeypatch)
     agents = dict(SCOUT_AGENTS, **{"implement:claude": dict(DONE, files_changed=["parser.py"])})
-    out = run(repo, {"task": "add unit tests for parser", "agents": agents})
+    out = run_approved(repo, {"task": "add unit tests for parser", "agents": agents})
     result = out["result"]
     assert result["docs"]["out_of_scope"] == ["app.py"], "the fake engine wrote app.py, which is code"
     assert result["requires_human_review"] is True
 
 
-def test_doc_updater_usage_limit_reroutes_to_claude(repo, write_config, monkeypatch, fake_openrouter):
+def test_doc_updater_usage_limit_on_openrouter_marks_it_and_the_task_continues(repo, write_config, monkeypatch, fake_openrouter):
     fake_openrouter.key_data["limit_remaining"] = 0  # the runner refuses with exit 42
     openrouter_docs(write_config, monkeypatch)
-    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
-    calls = {c["label"]: c for c in out["calls"]}
-    assert calls["docs:openrouter"]["exit_code"] == 42
-    assert calls["docs"]["agentType"] == "cost-aware-orchestrator:doc-updater"
-    assert {"phase": "docs", "from": "openrouter", "to": "claude", "reason": "openrouter usage limit"} in out["result"]["fallback_events"]
+    out = run_approved(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    assert [c["exit_code"] for c in out["calls"] if c["label"] == "docs:openrouter"] == [42], "never retried on OpenRouter"
     assert state(repo)["openrouter"]["status"] == "limited"
-    assert out["result"]["docs"]["engine"] == "claude"
+    assert out["result"]["docs"]["engine"] != "openrouter"
 
 
 def test_failed_tests_skip_doc_updater(repo, write_config):
@@ -513,7 +524,7 @@ def test_fallback_claude_to_openrouter_when_codex_limited(repo, openrouter):
     set_state(repo, codex="limited")
     limited = dict(DONE, status="partial", completed_work="Wrote parser tests for dates",
                    remaining_work="Write parser tests for numbers", usage_limited=True)
-    out = run(repo, {"task": "add unit tests for parser", "agents": {
+    out = run_approved(repo, {"task": "add unit tests for parser", "agents": {
         "scout": {"files": ["parser.py"], "impact": "small"}, "implement:claude": limited}})
     result = out["result"]
     assert result["fallback_events"][0]["from"] == "claude" and result["fallback_events"][0]["to"] == "openrouter"
@@ -522,6 +533,19 @@ def test_fallback_claude_to_openrouter_when_codex_limited(repo, openrouter):
     assert state(repo)["claude"]["status"] == "limited"
     handoff = (repo / result["fallback_events"][0]["handoff"]).read_text()
     assert "## Replacement engine\nopenrouter" in handoff and "## Remaining work\nWrite parser tests for numbers" in handoff
+
+
+def test_headless_workflow_never_uses_openrouter_without_approval(repo, openrouter):
+    openrouter()
+    set_state(repo, codex="limited")
+    limited = dict(DONE, status="partial", completed_work="Wrote parser tests for dates",
+                   remaining_work="Write parser tests for numbers", usage_limited=True)
+    out = run(repo, {"task": "add unit tests for parser", "agents": {
+        "scout": {"files": ["parser.py"], "impact": "small"}, "implement:claude": limited}})
+    commands = " ".join(c.get("command", "") + c.get("prompt", "") for c in out["calls"])
+    assert "openrouter_run.py" not in commands and "review_run.py" not in commands
+    assert out["result"]["implementation_engine"] != "openrouter"
+    assert not any(e["to"] == "openrouter" for e in out["result"].get("fallback_events", []))
 
 
 def test_openrouter_pause_stops_for_human(repo, openrouter, fake_openrouter, monkeypatch):
@@ -537,7 +561,7 @@ def test_openrouter_pause_stops_for_human(repo, openrouter, fake_openrouter, mon
         fake_openrouter.key_data["usage_daily"] = 5
 
     threading.Thread(target=overspend, daemon=True).start()
-    out = run(repo, {"task": "add unit tests for parser", "agents": {}})
+    out = run_approved(repo, {"task": "add unit tests for parser", "agents": {}})
     run_id = next(runs.iterdir()).name
     subprocess.run([sys.executable, str(ROOT / "scripts" / "openrouter_run.py"), "--stop", run_id], capture_output=True)
     result = out["result"]
@@ -676,7 +700,7 @@ def test_research_runs_on_openrouter_with_the_generic_query_only(repo, openroute
     set_state(repo, claude="limited", codex="limited")
     fake_openrouter.chat_body = fake_openrouter.answer("Library 2.0 renamed connect().")
     task = "update the parser"
-    out = run(repo, {"task": task, "args": {"classification": dict(FLAGGED, research_query=QUERY)}, "agents": {}})
+    out = run_approved(repo, {"task": task, "args": {"classification": dict(FLAGGED, research_query=QUERY)}, "agents": {}})
     command = research_run_calls(out)[0]["command"]
     assert "--model 'perplexity/sonar'" in command
     query_file = next((repo / ".claude" / "orchestrator" / "runs").glob("*/research-query.txt"))
@@ -696,14 +720,13 @@ def test_openrouter_research_without_a_generic_query_is_skipped(repo, openrouter
 def test_openrouter_research_limit_marks_it_and_the_task_continues(repo, write_config, monkeypatch, fake_openrouter):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     write_config({"engines": {"openrouter": True}, "balance": {"mode": "off"},
-                  "routing": {"research": {"standard": {"models": ["sonar", "haiku"], "effort": "low"}}}})
+                  "routing": {"research": {"standard": {"models": ["sonar"], "effort": "low"}}}})
     fake_openrouter.chat_status = 402
-    out = run(repo, {"task": "update the parser", "args": {"classification": dict(FLAGGED, research_query=QUERY)},
+    out = run_approved(repo, {"task": "update the parser", "args": {"classification": dict(FLAGGED, research_query=QUERY)},
                      "agents": dict(SCOUT_AGENTS, research=RESEARCH)})
     assert [c["exit_code"] for c in research_run_calls(out)] == [42]
     assert state(repo)["openrouter"]["status"] == "limited"
-    assert {"phase": "research", "from": "openrouter", "to": "claude", "reason": "openrouter usage limit"} in out["result"]["fallback_events"]
-    assert RESEARCH["report"] in next(c for c in out["calls"] if c["label"] == "implement:claude")["prompt"]
+    assert "implement:claude" in labels(out["calls"])
 
 
 def test_research_failing_on_every_engine_still_implements(repo, write_config):
@@ -764,7 +787,7 @@ def test_long_research_report_keeps_its_first_characters(repo, openrouter, fake_
     openrouter(routing={"research": {"standard": {"models": ["sonar", "haiku"], "effort": "low"}}})
     set_state(repo, claude="limited", codex="limited")
     fake_openrouter.chat_body = fake_openrouter.answer("FINDINGS-FIRST " + "x" * 4000 + " LAST-WORDS")
-    run(repo, {"task": "update the parser", "args": {"classification": dict(FLAGGED, research_query=QUERY)}, "agents": {}})
+    run_approved(repo, {"task": "update the parser", "args": {"classification": dict(FLAGGED, research_query=QUERY)}, "agents": {}})
     handoffs = list((repo / ".claude" / "orchestrator" / "handoffs").glob("*.md"))
     text = "".join(h.read_text() for h in handoffs)
     assert "FINDINGS-FIRST" in text and "LAST-WORDS" not in text
@@ -773,7 +796,7 @@ def test_long_research_report_keeps_its_first_characters(repo, openrouter, fake_
 def test_skipped_research_does_not_block_the_architect_query(repo, openrouter, fake_openrouter):
     openrouter(routing={"research": {"complex": {"models": ["sonar"], "effort": "low"}}})
     fake_openrouter.chat_body = fake_openrouter.answer("Library 2.0 renamed connect().")
-    out = run(repo, {"task": "update the parser", "args": {"classification": dict(FLAGGED, route="complex")},
+    out = run_approved(repo, {"task": "update the parser", "args": {"classification": dict(FLAGGED, route="complex")},
                      "agents": dict(SCOUT_AGENTS, plan=dict(PLAN, research_query=QUERY))})
     assert any("research skipped" in line for line in out["logs"])
     assert len(research_run_calls(out)) == 1 and "--model 'perplexity/sonar'" in research_run_calls(out)[0]["command"]
@@ -787,8 +810,8 @@ def test_main_review_on_openrouter_is_one_call(repo, write_config, monkeypatch, 
                   "models": {"or-strong": {"score": 99, "engines": {"openrouter": "vendor/strong"}}},
                   "routing": {"review": {"standard": {"models": ["or-strong"], "effort": "medium"}}}})
     agents = {"implement:claude": DONE, "review:openrouter": dict(NO_FINDINGS, exit_code=0)}
-    out = run(repo, {"task": "add unit tests for parser", "args": {"classification": {"route": "standard", "reason": "t"}},
-                     "agents": agents})
+    out = run_approved(repo, {"task": "add unit tests for parser", "args": {"classification": {"route": "standard", "reason": "t"}},
+                     "agents": agents}, review=True)
     review = {c["label"]: c for c in out["calls"]}["review:openrouter"]
     assert "review_run.py" in review["prompt"] and "openrouter_run.py" not in review["prompt"]
     assert "OPENROUTER_MODEL=" in review["prompt"] and "vendor/strong" in review["prompt"]

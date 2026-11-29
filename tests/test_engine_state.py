@@ -134,6 +134,30 @@ def test_set_effort_records_and_validates(project, capsys):
     assert load_state()["supercritical_efforts"] == {}
 
 
+def test_approve_openrouter_records_task(project):
+    assert main(["approve-openrouter", "--task-id", "t1"]) == 0
+    assert "t1" in load_state()["openrouter_approvals"]
+
+
+def test_approve_openrouter_review_is_its_own_key(project):
+    assert main(["approve-openrouter", "--task-id", "t1", "--role", "review"]) == 0
+    assert list(load_state()["openrouter_approvals"]) == ["t1:review"]
+
+
+def test_approve_openrouter_rejects_bad_id(project):
+    assert main(["approve-openrouter", "--task-id", "a b"]) == 2
+
+
+def test_reset_clears_openrouter_approvals(project):
+    main(["approve-openrouter", "--task-id", "t1"])
+    main(["reset"])
+    assert load_state()["openrouter_approvals"] == {}
+
+
+def test_template_has_openrouter_ask_pct(project):
+    assert load_config()["thresholds"]["openrouter_ask_pct"] == 5
+
+
 def test_enable_and_disable_engine_keep_other_keys(project, write_config):
     path = write_config({"commands": {"test": "make test"}})
     assert main(["enable", "openrouter"]) == 0

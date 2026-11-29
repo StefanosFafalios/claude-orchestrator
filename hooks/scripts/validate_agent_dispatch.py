@@ -37,7 +37,8 @@ def unserved_model(model: str, config: dict) -> str | None:
     model_id = next((m for m in (model_map.canonical(config, e, model) for e in ENGINES) if m), None) if model else None
     if model_id and not model_map.engine_name(config, model_id, "claude"):
         return (f"{model} is not served by the Claude subscription (it would silently run another model): "
-                "use the routed model, or run it through OpenRouter with openrouter_run.py.")
+                "use the routed model; OpenRouter is pay per use, only after the user's yes "
+                "(engine_state.py approve-openrouter --task-id <id>, then route_engine.py).")
     return None
 
 

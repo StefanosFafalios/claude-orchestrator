@@ -68,7 +68,12 @@ effort applies to whichever model the row picks, including a fallback from the t
 
 Among usable engines (enabled, and a listed model resolves on them) that are `healthy`, the task hash picks one with probability proportional to
 headroom (`balance.routes`: standard, complex); other routes use the home engine.
-A healthy Claude or Codex candidate takes precedence over OpenRouter for the same canonical model.
+Only Claude and Codex take part: OpenRouter is never picked without the owner's yes. When no
+subscription engine serves the row, or all that do are at or below `thresholds.openrouter_ask_pct`
+(5%) remaining, the result carries `openrouter_offer`; ask the owner, and on yes run
+`engine_state.py approve-openrouter --task-id <id>` (valid 12 hours) and route again (approvals cover sub-tasks via
+`--parent-task-id`). A task's yes never covers its reviewers (main or style): a review offer is always its own
+question, approved with `--role review`. Headless routes never offer.
 A `near_limit` or `limited` engine is skipped while a healthy candidate exists. If every
 candidate is constrained, use the one with the most remaining quota, one atomic task, human
 review. If none is usable: `engine: none`, human review.
