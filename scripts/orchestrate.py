@@ -35,6 +35,7 @@ AGENTS = {"implementation": "implementer", "review": "reviewer", "style_review":
 WRITES = ("implementation", "docs")
 MAX_STDOUT = 2000
 ANSWER_CHARS = 200_000  # findings JSON can be long; stdout is trimmed separately
+TAIL_CHARS = 1200  # an agent run's stdout ends with its answer: small enough that the stdout cap never cuts the end
 REVIEWS = ("review", "style_review")
 SEVERITY = ("blocker", "high", "medium", "low")
 MAIN_CATEGORIES = ("- correctness: regressions, edge cases, concurrency, missing tests\n"
@@ -87,6 +88,13 @@ def changed_files(before: dict, after: dict) -> list:
     return sorted(name for name, digest in after.items() if before.get(name) != digest)
 
 
+def _head(path: Path, chars: int) -> str:
+    if not path.exists():
+        return ""
+    with open(path, "rb") as handle:
+        return handle.read(chars).decode("utf-8", "replace")
+
+
 def _tail(path: Path, chars: int) -> str:
     if not path.exists():
         return ""
@@ -106,7 +114,10 @@ def run_wrapper(engine: str, routed: dict, prompt_file: Path, sandbox: str, log_
     with open(log_dir / "out", "w", encoding="utf-8") as out, open(log_dir / "err", "w", encoding="utf-8") as err:
         code = subprocess.run(argv or [*WRAPPERS[engine], str(prompt_file)], stdout=out, stderr=err, env=full,
                               cwd=project_dir(), check=False).returncode
-    answer = answer_file.read_text(encoding="utf-8", errors="replace") if answer_file.exists() else _tail(log_dir / "out", ANSWER_CHARS)
+    answer = answer_file.read_text(encoding="utf-8", errors="replace") if answer_file.exists() else ""
+    if not answer.strip():
+        # A single-call script prints just its answer (keep the start); an agent run ends with it (keep the end).
+        answer = _head(log_dir / "out", ANSWER_CHARS) if argv else _tail(log_dir / "out", TAIL_CHARS)
     return code, redact(answer)
 
 
@@ -184,11 +195,20 @@ def _limit(engine: str, code: int, log_dir: Path, task_id: str) -> str:
     return f"{engine} usage limit"
 
 
-def _paused(log_dir: Path) -> str:
-    """The run id from the wrapper's own last ``OPENROUTER_PAUSED`` line (read only on exit 43)."""
+def _paused(log_dir: Path) -> dict:
+    """Pause fields from the wrapper's own last ``OPENROUTER_PAUSED`` line (read only on exit 43)."""
     lines = [ln.split()[1] for ln in _tail(log_dir / "out", 4000).splitlines()
              if ln.startswith("OPENROUTER_PAUSED ") and len(ln.split()) > 1]
-    return lines[-1] if lines else ""
+    run = lines[-1] if lines else ""
+    window = ""
+    if re.fullmatch(r"[0-9T]{15}-[0-9a-f]{6}", run):
+        try:
+            paused = project_dir() / ".claude" / "orchestrator" / "openrouter-runs" / run / "paused.json"
+            window = str(json.loads(paused.read_text(encoding="utf-8")).get("window") or "")
+        except (OSError, ValueError, AttributeError):
+            pass  # the window only words the message
+    return {"status": "paused", "run_id": run, "window": window, "requires_human_review": True,
+            "resume": f"openrouter_run.py --resume {run}", "stop": f"openrouter_run.py --stop {run}"}
 
 
 def review_request(objective: str, role: str, files: list, tests_text: str, style_skipped: bool, config: dict,
@@ -268,9 +288,7 @@ def _fix_pass(args: argparse.Namespace, config: dict, routed: dict, result: dict
             reason = _limit(routed["engine"], code, fix_dir, args.task_id)
             result["fallback_events"].append({"from": routed["engine"], "to": None, "reason": f"{reason} during fix"})
         elif code == 43:
-            run = _paused(fix_dir)
-            return dict(result, status="paused", run_id=run, requires_human_review=True, tests=tests,
-                        resume=f"openrouter_run.py --resume {run}", stop=f"openrouter_run.py --stop {run}")
+            return dict(result, tests=tests, **_paused(fix_dir))
         else:
             tests = run_tests(config, fix_dir)
     if tests.get("passed") is False:
@@ -290,20 +308,26 @@ def step(args: argparse.Namespace) -> dict:
     events: list = []
     prompt_file = None  # reused across a fallback for every role but implementation
     handoff = Path(args.handoff) if args.handoff else None
+    pending = None  # a limited caller's handoff, written once the engine that takes over is known
     if args.limited_engine:
         events.append({"from": args.limited_engine, "to": None, "reason": _limit(args.limited_engine, 42, log_dir, args.task_id)})
         tried.append(args.limited_engine)
         remaining = redact(write_handoff.read_arg(args.remaining))
-        handoff = _handoff(args, log_dir, "codex", brief or remaining, redact(write_handoff.read_arg(args.completed)),
-                           remaining, name=f"handoff-{args.limited_engine}.md", source=args.limited_engine)
+        pending = (brief or remaining, redact(write_handoff.read_arg(args.completed)), remaining)
     human = False
     while True:
         routed = _route(args, config, tuple(tried))
         human = human or bool(routed.get("requires_human_review"))
         if events and events[-1]["to"] is None and routed["engine"] != "none" and not routed.get("openrouter_offer"):
             events[-1]["to"] = routed["engine"]
+            if pending:
+                handoff = _handoff(args, log_dir, routed["engine"], *pending, name=f"handoff-{args.limited_engine}.md",
+                                   source=args.limited_engine)
+                pending = None
         result = {"role": args.role, "engine": routed["engine"], "model": routed["model"], "effort": routed["effort"],
                   "requires_human_review": human, "fallback_events": events, "log_dir": str(log_dir)}
+        if handoff:
+            result["handoff"] = str(handoff)
         offer = routed.get("openrouter_offer")
         if offer:
             subscription = {k: routed[k] for k in ("engine", "model", "effort")} if routed["engine"] != "none" else None
@@ -324,6 +348,7 @@ def step(args: argparse.Namespace) -> dict:
             prompt_file = handoff
         elif args.role == "implementation":
             prompt_file = _handoff(args, log_dir, engine, brief)
+            result["handoff"] = str(prompt_file)
         elif args.role in REVIEWS:
             tests_text = redact(write_handoff.read_arg(args.test_output)) if args.test_output else ""
             prompt_file = prompt_file or _write(log_dir / "request.md", review_request(
@@ -354,9 +379,7 @@ def step(args: argparse.Namespace) -> dict:
                                    brief, name=f"handoff-{engine}.md", source=engine)
             continue
         if code == 43:
-            run = _paused(log_dir)
-            return dict(result, status="paused", run_id=run, requires_human_review=True,
-                        resume=f"openrouter_run.py --resume {run}", stop=f"openrouter_run.py --stop {run}")
+            return dict(result, **_paused(log_dir))
         _state_cmd("record-result", "--engine", engine, "--task-id", args.task_id, "--status", "success" if code == 0 else "failed")
         if code != 0:
             return dict(result, status="failed", error=redact(_tail(log_dir / "err", 1500) or answer[-1500:]))

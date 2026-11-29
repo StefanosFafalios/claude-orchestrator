@@ -149,9 +149,6 @@ const FINDINGS_SCHEMA = {
   type: 'object',
   required: ['findings'],
   properties: {
-    exit_code: { type: 'number', description: 'codex wrapper exit code, when Codex was used' },
-    unavailable_cause: { type: 'string', enum: ['logged_out', 'model_unsupported'],
-      description: 'on exit 44: the cause from the wrapper line CODEX_UNAVAILABLE <cause>' },
     findings: {
       type: 'array',
       items: {
@@ -300,63 +297,54 @@ async function reroute(source, to, reason) {
 if (impl.engine === 'none') return noEngine()
 
 // ---------------------------------------------------------------------------
-// Engine runners. Each returns {limited, ok, summary, files_changed, completed_work, remaining_work}
-// and, for an OpenRouter run paused over its budget, `paused: true` with the resume instructions as summary.
+// Codex and OpenRouter steps run through orchestrate.py: one bash() call routes the step, runs the
+// wrapper, falls back on a usage limit (42) or an unavailable engine (44), and returns compact JSON.
+// Exit 43 (an OpenRouter run paused over its budget) comes back as status "paused", never retried.
+const ENGINES = ['claude', 'codex', 'openrouter']
+const NAMES = { codex: 'Codex', openrouter: 'OpenRouter' }
+const pausedSummary = s =>
+  `OpenRouter paused over its ${s.window ? `${s.window} ` : ''}budget: run openrouter_run.py --resume ${s.run_id} or --stop ${s.run_id}.`
 
-// Wrapper command prefix for a non-Claude engine; the prompt file follows. Exit 42 is a usage limit,
-// 43 an OpenRouter run paused over a soft budget cap.
-const WRAPPERS = {
-  codex: (r, sandbox) => `CODEX_SANDBOX=${sandbox} CODEX_MODEL=${q(r.model)} CODEX_EFFORT=${q(r.effort)} bash ${q(`${SCRIPTS}/codex_with_fallback.sh`)}`,
-  openrouter: (r, sandbox) => `OPENROUTER_SANDBOX=${sandbox} OPENROUTER_MODEL=${q(r.model)} OPENROUTER_EFFORT=${q(r.effort)} ${PY('openrouter_run.py')}`,
-}
-
-// Engines that exited 44 (logged out, model unsupported): they reroute like a usage limit (42), but
-// markLimit records them as unavailable, which no quota reset clears.
-// Maps engine -> cause (logged_out | model_unsupported) from the wrapper's CODEX_UNAVAILABLE line.
-const unavailableEngines = new Map()
-const unavailableCause = text => ((text || '').match(/CODEX_UNAVAILABLE (\w+)/) || [])[1] || 'unavailable'
-const limitReason = engine => `${engine} ${unavailableEngines.has(engine) ? 'unavailable' : 'usage limit'}`
-// An agent-relayed run (reviews) reports the wrapper's exit code: fold 44 into the 42 path the same way.
-function foldUnavailable(out, engine) {
-  if (out && out.exit_code === 44) { unavailableEngines.set(engine, out.unavailable_cause || 'unavailable'); out.exit_code = 42 }
-  return out
-}
-
-// Reviews: OpenRouter takes the request in one call (review_run.py); its agentic loop resends the
-// whole growing context on every tool call, which cost millions of tokens per review.
-const REVIEWERS = {
-  ...WRAPPERS,
-  openrouter: r => `OPENROUTER_MODEL=${q(r.model)} OPENROUTER_EFFORT=${q(r.effort)} ${PY('review_run.py')}`,
-}
-
-// ponytail: one Bash call caps a wrapper run at 10 minutes; split larger work into handoffs.
-// `prompt`, when given, is first written to `file`; `env` is extra environment assignments for the wrapper.
-// `lastMessage` is a file the engine writes its final answer to; `answer` is its start (`output` is only the tail).
-async function runWrapper(engine, r, file, sandbox, label, phaseName, prompt, env = '', lastMessage = '') {
-  const out = `${RUN}/${engine}`
-  if (lastMessage) env += `${engine === 'codex' ? 'CODEX' : 'OPENROUTER'}_LAST_MESSAGE=${q(lastMessage)} `
-  const res = await bash([
-    `mkdir -p ${q(RUN)}`,
-    ...(prompt === undefined ? [] : [heredoc(file, prompt)]),
-    ...(lastMessage ? [`rm -f ${q(lastMessage)}`] : []),  // a stale answer from an earlier attempt must never be read
-    `${env}${WRAPPERS[engine](r, sandbox)} ${q(file)} > ${q(`${out}.out`)} 2> ${q(`${out}.err`)}; code=$?`,
-    `echo ===OUTPUT===; tail -c 3000 ${q(`${out}.out`)}; echo; tail -c 1000 ${q(`${out}.err`)}`,
-    // Model text (answer) before the real FILES/PAUSED markers, so a forged marker line is overwritten.
-    ...(lastMessage ? [`echo ===ANSWER===; head -c 3000 ${q(lastMessage)} 2>/dev/null; true`] : []),
-    `echo ===FILES===; { git diff --name-only HEAD 2>/dev/null || git diff --name-only; git ls-files --others --exclude-standard; } | sort -u`,
-    `if [ "$code" = 43 ]; then run=$(sed -n 's/^OPENROUTER_PAUSED //p' ${q(`${out}.out`)} | tail -n 1); echo ===PAUSED===; echo "$run"; ` +
-      `python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["window"])' ".claude/orchestrator/openrouter-runs/$run/paused.json" 2>/dev/null || true; fi`,
-    'exit $code',
-  ].join('\n'), label, phaseName, 600000)
-  const s = sections(res.stdout)
-  const [run, window] = (s.PAUSED || '').split('\n')
-  if (res.exit_code === 44) unavailableEngines.set(engine, unavailableCause(s.OUTPUT))
-  return {
-    code: res.exit_code === 44 ? 42 : res.exit_code, output: s.OUTPUT || res.stderr, answer: (s.ANSWER || '').trim(),
-    files: (s.FILES || '').split('\n').filter(f => f && !f.startsWith('.claude/')),
-    paused: res.exit_code === 43 &&
-      `OpenRouter paused over its ${window ? `${window} ` : ''}budget: run openrouter_run.py --resume ${run} or --stop ${run}.`,
+// o: {brief, handoff, completed, remaining, query, files, exclude, implModels, limited, styleSkipped, eventPhase}
+async function runStep(role, phaseName, o = {}) {
+  const dir = `${RUN}/step-input`
+  const lines = [`mkdir -p ${q(dir)}`]
+  let flags = ''
+  const texts = { brief: o.handoff ? undefined : o.brief, completed: o.completed, remaining: o.remaining, query: o.query }
+  for (const [key, text] of Object.entries(texts)) {
+    if (text === undefined || text === null) continue
+    const file = `${dir}/${role}-${key}.txt`
+    lines.push(heredoc(file, String(text)))
+    flags += ` --${key} @${q(file)}`
   }
+  if (o.handoff) flags += ` --handoff ${q(o.handoff)}`
+  for (const f of o.files || []) flags += ` --relevant-file ${q(f)}`
+  for (const e of o.exclude || []) flags += ` --exclude-engine ${q(e)}`
+  for (const m of o.implModels || []) flags += ` --implementation-model ${q(m)}`
+  if (o.limited) flags += ` --limited-engine ${q(o.limited)}`
+  if (o.styleSkipped) flags += ' --style-skipped'
+  if (role === 'implementation') flags += ' --no-tests'  // the workflow runs its own test-and-fix ladder
+  lines.push(`${PY('orchestrate.py')} step --role ${role} --task-route ${ROUTE}${ROUTE_FLAGS}${flags}`)
+  const r = await bash(script(lines), `step:${role}`, phaseName, 600000)
+  if (r.exit_code !== 0) throw new Error(`orchestrate.py step exited ${r.exit_code}: ${r.stderr.slice(-500)}`)
+  const s = parseJson(r.stdout, `step:${role}`)
+  for (const e of s.fallback_events || []) {
+    fallbackEvents.push({ phase: o.eventPhase || role, ...e, ...(role === 'implementation' && s.handoff ? { handoff: s.handoff } : {}) })
+  }
+  if (role === 'implementation' && s.handoff) handoffs.push(s.handoff)
+  requiresHumanReview ||= Boolean(s.requires_human_review)
+  log(`${role} → ${s.status} on ${s.engine} ${s.model || ''}`)
+  return s
+}
+
+// A Codex/OpenRouter implementation result in the shape runClaude returns.
+function asRun(s) {
+  const files = s.files_changed || []
+  if (s.status === 'paused') return { paused: true, limited: false, ok: false, summary: pausedSummary(s), files_changed: files, completed_work: '', remaining_work: TASK }
+  if (s.status === 'blocked') return { limited: true, ok: false, summary: `No engine left: ${s.reason}`, files_changed: files, completed_work: '', remaining_work: TASK }
+  if (s.status === 'done') return { limited: false, ok: true, summary: (s.answer || '').slice(-1500), files_changed: files, completed_work: `${NAMES[s.engine]} implementation run`, remaining_work: '' }
+  return { limited: false, ok: false, summary: `${NAMES[s.engine] || s.engine} failed (ordinary error, not handed off): ${(s.error || '').slice(-800)}`,
+    files_changed: files, completed_work: '', remaining_work: TASK }
 }
 
 async function writeHandoff(source, target, completed, remaining, files, phaseName, testOutput = '') {
@@ -413,10 +401,13 @@ async function plan() {
       if (p.rollback) context += `\nRollback: ${p.rollback}`
     }
   } else if (ar.engine !== 'none') {
-    const w = await runWrapper(ar.engine, ar, `${RUN}/plan.md`, 'read-only', `plan:${ar.engine}`, 'Plan', prompt, '', `${RUN}/plan-answer.md`)
-    if (w.paused) return stop(w.paused)
-    if (w.code === 0) context += `\n\nArchitect plan (${ar.model}):\n${w.answer || w.output.slice(-3000)}`
-    else log(`plan failed (${ar.engine} exit ${w.code}); continuing without a plan`)
+    const s = await runStep('architecture', 'Plan', { brief: prompt })
+    if (s.status === 'paused') return stop(pausedSummary(s))
+    if (s.status === 'done') context += `\n\nArchitect plan (${s.model}):\n${s.answer}`
+    else if (s.status === 'agent') {
+      const p = await agent(prompt, { agentType: `${PLUGIN}:architect`, label: 'plan', phase: 'Plan', schema: PLAN_SCHEMA, model: s.model, effort: s.effort })
+      if (p) context += `\n\nArchitect plan:\n${p.steps.map((x, i) => `${i + 1}. ${x}`).join('\n')}\nRisks: ${p.risks.join('; ')}\nTest strategy: ${p.test_strategy}`
+    } else log(`plan ${s.status} (${s.engine}): continuing without a plan`)
   } else {
     log(`plan skipped: ${ar.reason}`)
   }
@@ -427,37 +418,31 @@ async function plan() {
 // pick (one atomic task, human review) is not worth the quota. Returns a stop result or null.
 async function scoutPass() {
   const prompt = `Task (${ROUTE}): ${TASK}\n\nFind the files and symbols this task touches and summarize the impact.`
-  const tried = []
-  let sr = routing.SCOUT
-  while (true) {
-    if (sr.engine === 'none' || sr.scope === 'single_atomic_task' || sr.requires_human_review) {
-      log(`scout skipped: ${sr.engine === 'none' ? sr.reason : `${sr.engine} is constrained`}`)
-      return null
-    }
-    if (sr.engine === 'claude') {
-      const scout = await agent(prompt, {
-        agentType: `${PLUGIN}:scout`, label: 'scout', phase: 'Scout', schema: SCOUT_SCHEMA, model: sr.model, effort: sr.effort,
-      })
-      if (scout) {
-        scoutFiles = scout.files || []
-        context += `\n\nScout findings:\nFiles: ${scoutFiles.join(', ')}\nSymbols: ${(scout.symbols || []).join(', ')}\nImpact: ${scout.impact}`
-        if (scout.route) await reroute('scout', scout.route, scout.route_reason)
-      }
-      return null
-    }
-    const w = await runWrapper(sr.engine, sr, `${RUN}/scout.md`, 'read-only', `scout:${sr.engine}`, 'Scout', `${prompt}\nDo not modify files.`, '', `${RUN}/scout-answer.md`)
-    if (w.paused) return stop(w.paused)
-    if (w.code !== 42) {
-      if (w.code === 0) context += `\n\nScout findings (${sr.model}):\n${w.answer || w.output.slice(-3000)}`
-      else log(`scout failed (${sr.engine} exit ${w.code}); continuing without it`)
-      return null
-    }
-    await markLimit(sr.engine, 'Scout')
-    tried.push(sr.engine)
-    const next = await routeRole('scout', tried, 'Scout')
-    fallbackEvents.push({ phase: 'scout', from: sr.engine, to: next.engine === 'none' ? null : next.engine, reason: `${limitReason(sr.engine)}` })
-    sr = next
+  const sr = routing.SCOUT
+  if (sr.engine === 'none' || sr.scope === 'single_atomic_task' || sr.requires_human_review) {
+    log(`scout skipped: ${sr.engine === 'none' ? sr.reason : `${sr.engine} is constrained`}`)
+    return null
   }
+  let tier = sr
+  if (sr.engine !== 'claude') {
+    const s = await runStep('scout', 'Scout', { brief: `${prompt}\nDo not modify files.` })
+    if (s.status === 'paused') return stop(pausedSummary(s))
+    if (s.status === 'done') context += `\n\nScout findings (${s.model}):\n${s.answer}`
+    if (s.status !== 'agent') {
+      if (s.status !== 'done') log(`scout ${s.status} (${s.engine}); continuing without it`)
+      return null
+    }
+    tier = s  // fell back to Claude
+  }
+  const scout = await agent(prompt, {
+    agentType: `${PLUGIN}:scout`, label: 'scout', phase: 'Scout', schema: SCOUT_SCHEMA, model: tier.model, effort: tier.effort,
+  })
+  if (scout) {
+    scoutFiles = scout.files || []
+    context += `\n\nScout findings:\nFiles: ${scoutFiles.join(', ')}\nSymbols: ${(scout.symbols || []).join(', ')}\nImpact: ${scout.impact}`
+    if (scout.route) await reroute('scout', scout.route, scout.route_reason)
+  }
+  return null
 }
 
 // Web research on the routed engine; appends the report to `context`. The query is a generic question: OpenRouter
@@ -466,50 +451,29 @@ async function researchPass(query) {
   phase('Research')
   const prompt = `Task (${ROUTE}): ${TASK}\n${query ? `Research question: ${query}\n` : ''}\nFind the outside knowledge this task needs (current docs, API facts, recent changes) ` +
     `and return a short sourced report. Search only with generic queries: never include code, paths, project names or secrets.`
-  const exclude = query ? [] : ['openrouter']
-  let rr = await routeRole('research', exclude, 'Research')
-  while (true) {
-    if (rr.engine === 'none' || rr.scope === 'single_atomic_task' || rr.requires_human_review) {
-      log(`research skipped: ${rr.engine === 'none' ? rr.reason : `${rr.engine} is constrained`}`)
-      return
-    }
-    researched = true  // only a step that reached an engine uses up the one research pass
-    let code = 0, report = ''
-    if (rr.engine === 'claude') {
-      const r = await agent(prompt, {
-        agentType: `${PLUGIN}:researcher`, label: 'research', phase: 'Research', schema: RESEARCH_SCHEMA, model: rr.model, effort: rr.effort,
-      })
-      code = r ? 0 : 1
-      report = r ? r.report : ''
-    } else if (rr.engine === 'codex') {
-      const w = await runWrapper('codex', rr, `${RUN}/research-prompt.md`, 'read-only', 'research:codex', 'Research', prompt, 'CODEX_SEARCH=1 ', `${RUN}/research-answer.md`)
-      code = w.code
-      report = w.answer || w.output.slice(0, 3000)
-    } else {
-      const file = `${RUN}/research-query.txt`
-      const out = `${RUN}/research.out`
-      const w = await bash(
-        `mkdir -p ${q(RUN)}\n${heredoc(file, query)}\n${PY('research_run.py')} --query-file ${q(file)} --model ${q(rr.model)}${rr.effort ? ` --effort ${q(rr.effort)}` : ''} > ${q(out)}\n` +
-          `code=$?; head -c 3000 ${q(out)}; exit $code`,
-        'research:openrouter', 'Research', 600000,
-      )
-      code = w.exit_code
-      report = w.stdout
-    }
-    if (code !== 42) {
-      if (code === 0 && report) {
-        const section = `Research report (${rr.model}):\n${report}`
-        context += `\n\n${section}`
-        await bash(script([`mkdir -p ${q(RUN)}`, heredoc(`${RUN}/research.md`, section)]), 'research:save', 'Research')
-      } else log(`research failed (${rr.engine} exit ${code}); continuing without it`)
-      return
-    }
-    await markLimit(rr.engine, 'Research')
-    exclude.push(rr.engine)
-    const next = await routeRole('research', exclude, 'Research')
-    fallbackEvents.push({ phase: 'research', from: rr.engine, to: next.engine === 'none' ? null : next.engine, reason: `${limitReason(rr.engine)}` })
-    rr = next
+  const rr = await routeRole('research', query ? [] : ['openrouter'], 'Research')
+  if (rr.engine === 'none' || rr.scope === 'single_atomic_task' || rr.requires_human_review) {
+    log(`research skipped: ${rr.engine === 'none' ? rr.reason : `${rr.engine} is constrained`}`)
+    return
   }
+  researched = true  // only a step that reached an engine uses up the one research pass
+  let tier = rr, report = ''
+  if (rr.engine !== 'claude') {
+    const s = await runStep('research', 'Research', { brief: TASK, query: query || undefined })
+    if (s.status === 'done') report = s.answer
+    else if (s.status === 'agent') tier = s
+    else { log(`research ${s.status} (${s.engine}); continuing without it`); return }
+  }
+  if (!report) {
+    const r = await agent(prompt, {
+      agentType: `${PLUGIN}:researcher`, label: 'research', phase: 'Research', schema: RESEARCH_SCHEMA, model: tier.model, effort: tier.effort,
+    })
+    report = r ? r.report : ''
+  }
+  if (!report) { log(`research failed (${tier.engine}); continuing without it`); return }
+  const section = `Research report (${tier.model}):\n${report}`
+  context += `\n\n${section}`
+  await bash(script([`mkdir -p ${q(RUN)}`, heredoc(`${RUN}/research.md`, section)]), 'research:save', 'Research')
 }
 
 // A resumed handoff already carries its context: no scout or plan.
@@ -545,32 +509,6 @@ async function runClaude(tier, handoffPath) {
   return { limited: Boolean(r.usage_limited), ok: r.status === 'done', ...r }
 }
 
-// Codex or OpenRouter: the wrapper implements from a handoff file in the workspace.
-async function runExternal(engine, tier, handoffPath) {
-  phase('Implement')
-  const name = engine === 'codex' ? 'Codex' : 'OpenRouter'
-  const w = await runWrapper(engine, tier, handoffPath, 'workspace-write', `implement:${engine}`, 'Implement')
-  if (w.paused) return { paused: true, limited: false, ok: false, summary: w.paused, files_changed: w.files, completed_work: '', remaining_work: TASK }
-  if (w.code === 42) {
-    return { limited: true, ok: false, summary: `${name} ${unavailableEngines.has(engine) ? 'unavailable' : 'usage limit'}`, files_changed: w.files,
-      completed_work: `${name} stopped at its usage limit; any partial changes are in the current diff.`, remaining_work: TASK }
-  }
-  return {
-    limited: false, ok: w.code === 0,
-    summary: w.code === 0 ? w.output.slice(-1500) : `${name} failed (exit ${w.code}, ordinary error, not handed off): ${w.output.slice(-800)}`,
-    files_changed: w.files, completed_work: w.code === 0 ? `${name} implementation run` : '', remaining_work: w.code === 0 ? '' : TASK,
-  }
-}
-
-const runEngine = (engine, tier, handoffPath) =>
-  engine === 'claude' ? runClaude(tier, handoffPath) : runExternal(engine, tier, handoffPath)
-
-async function markLimit(engine, phaseName) {
-  const mark = unavailableEngines.has(engine) ? 'mark-unavailable' : 'mark-limit'
-  const cause = unavailableEngines.has(engine) ? ` (${unavailableEngines.get(engine)})` : ''
-  await bash(`${PY('engine_state.py')} ${mark} --engine ${engine} --message ${q(`${limitReason(engine)}${cause} during ${TASK_ID}`)}`, `${mark}:${engine}`, phaseName)
-}
-
 // ---------------------------------------------------------------------------
 // Implementation with fallback across engines, at most one attempt per engine.
 const tried = new Set()
@@ -582,47 +520,57 @@ const enginesUsed = new Set()
 const writers = new Set()  // every model that wrote code; none of them may review it
 
 while (true) {
-  enginesUsed.add(engine)
-  writers.add(tier.model)
-  if (engine !== 'claude' && !handoffPath) {
-    handoffPath = await writeHandoff('claude', engine, '', `${TASK}${context}`, scoutFiles, 'Implement')
-  }
-  const out = await runEngine(engine, tier, handoffPath)
-  if (out.paused) return stop(out.summary, out.files_changed)
-  if (!out.limited && engine === 'claude' && !out.ok && out.reroute) {
-    const index = ROUTES.indexOf(ROUTE) + (out.reroute === 'up' ? 1 : out.reroute === 'down' ? -1 : 99)
-    if (await reroute('implementer', ROUTES[index], out.reroute_reason)) {
-      if (impl.engine === 'none') return noEngine(out.files_changed || [])
-      const before = context
-      const halt = await plan()  // an upgrade into a planned route gets its plan now
-      if (halt) return halt
-      handoffPath = await writeHandoff(engine, impl.engine, out.completed_work || '', `${out.remaining_work || TASK}${context.slice(before.length)}`,
-        out.files_changed && out.files_changed.length ? out.files_changed : scoutFiles, 'Implement')
-      engine = impl.engine
-      tier = { model: impl.model, effort: impl.effort }
-      continue
+  let s, claudeOut = null
+  if (engine === 'claude') {
+    enginesUsed.add(engine)
+    writers.add(tier.model)
+    const out = await runClaude(tier, handoffPath)
+    if (!out.limited && !out.ok && out.reroute) {
+      const index = ROUTES.indexOf(ROUTE) + (out.reroute === 'up' ? 1 : out.reroute === 'down' ? -1 : 99)
+      if (await reroute('implementer', ROUTES[index], out.reroute_reason)) {
+        if (impl.engine === 'none') return noEngine(out.files_changed || [])
+        const before = context
+        const halt = await plan()  // an upgrade into a planned route gets its plan now
+        if (halt) return halt
+        handoffPath = await writeHandoff(engine, impl.engine, out.completed_work || '', `${out.remaining_work || TASK}${context.slice(before.length)}`,
+          out.files_changed && out.files_changed.length ? out.files_changed : scoutFiles, 'Implement')
+        engine = impl.engine
+        tier = { model: impl.model, effort: impl.effort }
+        continue
+      }
     }
+    if (!out.limited) { result = out; break }
+    // Claude hit its limit: the runner marks it, writes the handoff and runs the rest elsewhere.
+    phase('Fallback')
+    tried.add('claude')
+    claudeOut = out
+    s = await runStep('implementation', 'Fallback', {
+      limited: 'claude', brief: TASK, completed: out.completed_work || '', remaining: out.remaining_work || TASK,
+      exclude: [...tried], files: out.files_changed && out.files_changed.length ? out.files_changed : scoutFiles,
+    })
+  } else {
+    enginesUsed.add(engine)
+    writers.add(tier.model)
+    s = await runStep('implementation', 'Implement', { brief: `${TASK}${context}`, handoff: handoffPath, exclude: [...tried], files: scoutFiles })
   }
-  if (!out.limited) { result = out; break }
-
-  phase('Fallback')
-  tried.add(engine)
-  await markLimit(engine, 'Fallback')
-  const next = await routeRole('implementation', [...tried], 'Fallback')
-  if (next.engine === 'none') {
-    fallbackEvents.push({ phase: 'implementation', from: engine, to: null, reason: `${limitReason(engine)}; no fallback left` })
-    requiresHumanReview = true
-    result = out
-    break
+  for (const e of s.fallback_events || []) { tried.add(e.from); enginesUsed.add(e.from) }
+  if (s.status === 'agent') {  // the runner fell back to Claude with a handoff
+    engine = 'claude'
+    tier = { model: s.model, effort: s.effort }
+    handoffPath = s.handoff || handoffPath
+    continue
   }
-  const completed = out.completed_work || ''
-  const remaining = out.remaining_work || TASK
-  handoffPath = await writeHandoff(engine, next.engine, completed, remaining, out.files_changed.length ? out.files_changed : scoutFiles, 'Fallback')
-  fallbackEvents.push({ phase: 'implementation', from: engine, to: next.engine, handoff: handoffPath, reason: `${limitReason(engine)}` })
-  log(`fallback: ${engine} → ${next.engine} with ${handoffPath}`)
-  requiresHumanReview ||= Boolean(next.requires_human_review)
-  engine = next.engine
-  tier = { model: next.model, effort: next.effort }
+  if (s.engine !== 'none') {
+    engine = s.engine
+    tier = { model: s.model, effort: s.effort }
+    enginesUsed.add(engine)
+    writers.add(tier.model)
+  }
+  const run = asRun(s)
+  if (run.paused) return stop(run.summary, run.files_changed)
+  result = s.status === 'blocked' && claudeOut ? claudeOut : run
+  if (s.status === 'blocked') requiresHumanReview = true
+  break
 }
 
 // ---------------------------------------------------------------------------
@@ -664,16 +612,24 @@ if (testCommand && result.ok !== false) {
     const hp = await writeHandoff(engine, a.engine, 'The implementation is in the current diff; the project tests fail.',
       'Make the failing tests pass with the smallest change. Do not rewrite or broaden the implementation.',
       result.files_changed && result.files_changed.length ? result.files_changed : scoutFiles, 'Fix', tests.output_tail)
-    const out = await runEngine(a.engine, a.tier, hp)
-    enginesUsed.add(a.engine)
-    writers.add(a.tier.model)
-    if (out.paused) return stop(out.summary, result.files_changed || [])
-    if (out.limited) {
-      await markLimit(a.engine, 'Fix')
-      fallbackEvents.push({ phase: 'fix', from: a.engine, to: null, reason: `${limitReason(a.engine)} during fix` })
-      break
+    let out, model = a.tier.model
+    if (a.engine === 'claude') {
+      out = await runClaude(a.tier, hp)
+      if (out.limited) {
+        await bash(`${PY('engine_state.py')} mark-limit --engine claude --message ${q(`claude usage limit during ${TASK_ID}`)}`, 'mark-limit:claude', 'Fix')
+        fallbackEvents.push({ phase: 'fix', from: 'claude', to: null, reason: 'claude usage limit during fix' })
+      }
+    } else {
+      // Pinned to the chosen engine: a limit here stops the ladder instead of moving on.
+      const st = await runStep('implementation', 'Fix', { handoff: hp, exclude: ENGINES.filter(e => e !== a.engine), eventPhase: 'fix' })
+      out = asRun(st)
+      model = st.model || model
     }
-    fixEvents.push({ engine: a.engine, model: a.tier.model, why: a.why })
+    enginesUsed.add(a.engine)
+    writers.add(model)
+    if (out.paused) return stop(out.summary, result.files_changed || [])
+    if (out.limited) break
+    fixEvents.push({ engine: a.engine, model, why: a.why })
     result.files_changed = [...new Set([...(result.files_changed || []), ...(out.files_changed || [])])]
     tests = await runTests(`test:after-${a.engine}`, 'Fix')
   }
@@ -711,53 +667,41 @@ async function runLint() {
   return l.stdout
 }
 
-// Cheap standards/best-practice/reduction pass on the routed engine: Claude's style-reviewer, or the
-// relay agent and the engine's wrapper. Returns {findings, exit_code?} or null when the agent failed.
-function styleOn(r, lint) {
-  const brief = `${reviewBrief}\nLint output (do not repeat these findings):\n${lint}`
-  if (r.engine === 'claude') {
-    return agent(brief, {
-      agentType: `${PLUGIN}:style-reviewer`, label: 'review:style', phase: 'Review', schema: FINDINGS_SCHEMA, model: r.model, effort: r.effort,
-    })
-  }
-  const request = `${RUN}/style-review.md`
-  return agent(`${brief}\n\nThis is the style review: ask only for standards, best-practice and reduction findings.\n` +
-    `Plugin scripts directory: ${SCRIPTS}\nWrite the request to ${request} and run it on ${r.engine} model ${r.model} with:\n` +
-    `${REVIEWERS[r.engine](r, 'read-only')} ${q(request)}`, {
-    agentType: `${PLUGIN}:codex-reviewer`, label: `review:style:${r.engine}`, phase: 'Review', schema: FINDINGS_SCHEMA, model: 'haiku', effort: 'low',
-  })
-}
-
-// Findings, [] when skipped, or null when the style review failed (a wrapper error or an OpenRouter pause).
+// Cheap standards/best-practice/reduction pass: Claude's style-reviewer, else one runner call on Codex/OpenRouter.
+// Returns findings, [] when it is handed to the main review, or null when it failed.
 async function runStyleReview() {
   if (!styleReview) return []
-  const lint = await runLint()
-  let out = foldUnavailable(await styleOn(styleRoute, lint), styleRoute.engine)
-  if (out && out.exit_code === 42) {
-    await markLimit(styleRoute.engine, 'Review')
-    const next = await routeRole('style_review', [styleRoute.engine], 'Review')
-    fallbackEvents.push({ phase: 'style_review', from: styleRoute.engine, to: next.engine === 'none' ? null : next.engine,
-      reason: `${limitReason(styleRoute.engine)}` })
-    if (next.engine === 'none') return []  // the router hands style to the main review
-    out = await styleOn(next, lint)
+  const brief = `${reviewBrief}\nLint output (do not repeat these findings):\n${await runLint()}`
+  let tier = styleRoute
+  if (styleRoute.engine !== 'claude') {
+    const s = await runStep('style_review', 'Review', { brief, files: result.files_changed || [], implModels: [...writers] })
+    if (s.status === 'done') return s.findings
+    if (s.status === 'blocked') return []  // the router hands style to the main review
+    if (s.status !== 'agent') return null
+    tier = s
   }
-  return out && !out.exit_code ? out.findings : null
+  const r = await agent(brief, {
+    agentType: `${PLUGIN}:style-reviewer`, label: 'review:style', phase: 'Review', schema: FINDINGS_SCHEMA, model: tier.model, effort: tier.effort,
+  })
+  return r ? r.findings : null
 }
 
-// Main review on the routed engine: Claude reviews directly, Codex/OpenRouter through the relay
-// agent and the engine's wrapper. Returns {findings, exit_code?} or null when the agent failed.
-function reviewOn(r) {
-  const brief = styleFindings === null ? reviewBrief + SKIP_NOTE : reviewBrief
-  if (r.engine === 'claude') {
-    return agent(brief, {
-      agentType: `${PLUGIN}:verifier`, label: 'review:claude', phase: 'Review', schema: FINDINGS_SCHEMA, model: r.model, effort: r.effort,
-    })
+// Main review: Claude's reviewer agent, else one runner call on Codex/OpenRouter (it falls back on a limit).
+// Returns findings, or null when the work stays unreviewed (an error or an OpenRouter pause).
+async function runMainReview() {
+  let tier = review
+  if (review.engine !== 'claude') {
+    const s = await runStep('review', 'Review', { brief: reviewBrief, files: result.files_changed || [], implModels: [...writers], styleSkipped: !styleReview })
+    if (s.status === 'blocked') { requiresHumanReview = true; return [] }
+    reviewEngine = s.engine
+    if (s.status === 'done') return s.findings
+    if (s.status !== 'agent') return null
+    tier = s
   }
-  const request = `${RUN}/review.md`
-  return agent(`${brief}\n\nPlugin scripts directory: ${SCRIPTS}\nWrite the request to ${request} and run it on ${r.engine} model ${r.model} with:\n` +
-    `${REVIEWERS[r.engine](r, 'read-only')} ${q(request)}`, {
-    agentType: `${PLUGIN}:codex-reviewer`, label: `review:${r.engine}`, phase: 'Review', schema: FINDINGS_SCHEMA, model: 'haiku', effort: 'low',
+  const r = await agent(reviewBrief, {
+    agentType: `${PLUGIN}:reviewer`, label: 'review:claude', phase: 'Review', schema: FINDINGS_SCHEMA, model: tier.model, effort: tier.effort,
   })
+  return r ? r.findings : null
 }
 
 if (!result.ok && result.status !== 'partial') {
@@ -770,26 +714,7 @@ if (!result.ok && result.status !== 'partial') {
   if (lintResult.passed === false) requiresHumanReview = true
   log('review skipped: trivial task')
 } else if (review.engine !== 'none') {
-  let out
-  ;[out, styleFindings] = await Promise.all([reviewOn(review), runStyleReview()])
-  out = foldUnavailable(out, review.engine)
-  if (out && out.exit_code === 42) {
-    phase('Fallback')
-    await markLimit(review.engine, 'Fallback')
-    const next = await routeRole('review', [review.engine], 'Fallback', implFlags([...writers]))
-    if (next.engine === 'none') {
-      fallbackEvents.push({ phase: 'review', from: review.engine, to: null, reason: `${limitReason(review.engine)}; no fallback left` })
-      requiresHumanReview = true
-      out = { findings: [] }
-    } else {
-      fallbackEvents.push({ phase: 'review', from: review.engine, to: next.engine, reason: `${limitReason(review.engine)}` })
-      requiresHumanReview ||= Boolean(next.requires_human_review)
-      reviewEngine = next.engine
-      out = await reviewOn(next)
-    }
-  }
-  // A wrapper error or an OpenRouter pause (exit 43) leaves the work unreviewed.
-  reviewFindings = out && !out.exit_code ? out.findings : null
+  ;[reviewFindings, styleFindings] = await Promise.all([runMainReview(), runStyleReview()])
 }
 if (reviewFindings === null) { reviewFindings = []; requiresHumanReview = true; log('review agent failed; human review required') }
 if (styleFindings === null) { styleFindings = []; requiresHumanReview = true; log('style review failed; human review required') }
@@ -815,39 +740,28 @@ async function docsPass() {
   const changed = result.files_changed || []
   const brief = `Task (${ROUTE}): ${TASK}\nSummary: ${result.summary}\nFiles changed: ${changed.join(', ')}\n` +
     'The changes are uncommitted: read them with git diff HEAD and git status.'
-  const tried = []
-  let dr = await routeRole('docs', [], 'Docs')
-  while (true) {
-    if (dr.engine === 'none' || dr.scope === 'single_atomic_task' || dr.requires_human_review) {
-      log(`docs skipped: ${dr.engine === 'none' ? dr.reason : `${dr.engine} is constrained`}`)
-      return
-    }
-    if (dr.engine === 'claude') {
-      const d = await agent(brief, {
-        agentType: `${PLUGIN}:doc-updater`, label: 'docs', phase: 'Docs', schema: DOCS_SCHEMA, model: dr.model, effort: dr.effort,
-      })
-      if (d) docs = { engine: 'claude', changed: Boolean(d.changed), files: d.files || [] }
-      else log('doc updater failed; docs unchecked')
-      return
-    }
-    const w = await runWrapper(dr.engine, dr, `${RUN}/docs.md`, 'workspace-write', `docs:${dr.engine}`, 'Docs',
-      `${DOC_RULES}\n\n${brief}\nPrint that JSON as your last line.`)
-    if (w.paused) {
+  const dr = await routeRole('docs', [], 'Docs')
+  if (dr.engine === 'none' || dr.scope === 'single_atomic_task' || dr.requires_human_review) {
+    log(`docs skipped: ${dr.engine === 'none' ? dr.reason : `${dr.engine} is constrained`}`)
+    return
+  }
+  let tier = dr
+  if (dr.engine !== 'claude') {
+    const s = await runStep('docs', 'Docs', { brief: `${DOC_RULES}\n\n${brief}\nPrint that JSON as your last line.` })
+    if (s.status === 'paused') {
       requiresHumanReview = true
-      docs = { engine: dr.engine, changed: false, files: [], paused: w.paused }
+      docs = { engine: s.engine, changed: false, files: [], paused: pausedSummary(s) }
       return
     }
-    if (w.code !== 42) {
-      if (w.code !== 0) { log(`docs failed (${dr.engine} exit ${w.code}); docs unchecked`); return }
+    if (s.status === 'done') {
       let d = null
-      try { d = parseJson(w.output, 'docs') } catch (e) { /* no JSON: fall back to the diff */ }
-      // Without the JSON, report files the docs pass added to the diff.
-      const files = d && Array.isArray(d.files) ? d.files : w.files.filter(f => !changed.includes(f))
-      docs = { engine: dr.engine, changed: d ? Boolean(d.changed) : files.length > 0, files }
+      try { d = parseJson(s.answer, 'docs') } catch (e) { /* no JSON: fall back to the files it changed */ }
+      const touched = s.files_changed || []
+      const files = d && Array.isArray(d.files) ? d.files : touched
+      docs = { engine: s.engine, changed: d ? Boolean(d.changed) : files.length > 0, files }
       // The scope is enforced only by the prompt and the docs pass runs after review: any reported or
-      // newly changed file outside it needs a human.
-      const outside = [...new Set([...files, ...w.files.filter(f => !changed.includes(f))])]
-        .map(f => String(f).replace(/^\.\//, '')).filter(f => !DOC_SCOPE.test(f))
+      // changed file outside it needs a human.
+      const outside = [...new Set([...files, ...touched])].map(f => String(f).replace(/^\.\//, '')).filter(f => !DOC_SCOPE.test(f))
       if (outside.length) {
         docs.out_of_scope = outside
         requiresHumanReview = true
@@ -855,12 +769,14 @@ async function docsPass() {
       }
       return
     }
-    await markLimit(dr.engine, 'Docs')
-    tried.push(dr.engine)
-    const next = await routeRole('docs', tried, 'Docs')
-    fallbackEvents.push({ phase: 'docs', from: dr.engine, to: next.engine === 'none' ? null : next.engine, reason: `${limitReason(dr.engine)}` })
-    dr = next
+    if (s.status !== 'agent') { log(`docs ${s.status} (${s.engine}); docs unchecked`); return }
+    tier = s
   }
+  const d = await agent(brief, {
+    agentType: `${PLUGIN}:doc-updater`, label: 'docs', phase: 'Docs', schema: DOCS_SCHEMA, model: tier.model, effort: tier.effort,
+  })
+  if (d) docs = { engine: 'claude', changed: Boolean(d.changed), files: d.files || [] }
+  else log('doc updater failed; docs unchecked')
 }
 
 if (ROUTE !== 'trivial' && success && !requiresHumanReview && (result.files_changed || []).length) {

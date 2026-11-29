@@ -42,6 +42,7 @@ def test_codex_implementation_runs_and_reports_changed_files(repo, write_config)
     out = step(repo, "--no-tests")
     assert (out["status"], out["engine"], out["files_changed"]) == ("done", "codex", ["app.py"])
     assert Path(out["log_dir"], "out").exists() and "codex done" in out["answer"]
+    assert out["handoff"] == str(Path(out["log_dir"], "handoff.md"))
 
 
 def test_preexisting_changes_are_not_reported(repo, write_config):
@@ -103,7 +104,7 @@ def test_codex_limit_marks_it_and_hands_to_claude(repo, write_config, monkeypatc
     out = step(repo, "--no-tests")
     assert out["status"] == "agent" and out["engine"] == "claude"
     assert out["fallback_events"] == [{"from": "codex", "to": "claude", "reason": "codex usage limit"}]
-    assert load_state()["codex"]["status"] == "limited" and "handoff" in out["prompt"]
+    assert load_state()["codex"]["status"] == "limited" and out["handoff"] in out["prompt"]
 
 
 def test_codex_unsupported_marks_unavailable(repo, write_config, monkeypatch):
@@ -126,11 +127,13 @@ def test_openrouter_pause_is_returned_not_retried(repo, write_config, monkeypatc
     state_file = repo / ".claude" / "engine-state.json"
     state_file.write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
     fake = tmp_path / "paused.sh"
-    fake.write_text("#!/bin/sh\necho 'OPENROUTER_PAUSED 20261129T100000-abcdef'\nexit 43\n")
+    run = repo / ".claude" / "orchestrator" / "openrouter-runs" / "20261129T100000-abcdef"
+    fake.write_text(f"#!/bin/sh\nmkdir -p '{run}'\necho '{{\"window\": \"daily\"}}' > '{run}/paused.json'\n"
+                    "echo 'OPENROUTER_PAUSED 20261129T100000-abcdef'\nexit 43\n")
     fake.chmod(0o755)
     monkeypatch.setitem(orchestrate.WRAPPERS, "openrouter", [str(fake)])
     out = step(repo, "--no-tests")
-    assert (out["status"], out["run_id"]) == ("paused", "20261129T100000-abcdef")
+    assert (out["status"], out["run_id"], out["window"]) == ("paused", "20261129T100000-abcdef", "daily")
     assert "--resume 20261129T100000-abcdef" in out["resume"] and "--stop" in out["stop"]
     assert out["fallback_events"] == [] and load_state()["openrouter"]["status"] != "limited"
 
@@ -150,6 +153,7 @@ def test_limited_claude_is_marked_and_rerouted(repo, write_config):
     assert (out["status"], out["engine"]) == ("done", "codex")
     assert out["fallback_events"][0]["from"] == "claude" and load_state()["claude"]["status"] == "limited"
     assert "finish the parser" in Path(out["log_dir"], "handoff-claude.md").read_text()
+    assert out["handoff"] == str(Path(out["log_dir"], "handoff-claude.md"))
 
 
 def test_limited_engine_needs_work_notes(repo):
@@ -224,8 +228,7 @@ def review(repo, *argv, role="review", task_id="t1"):
 
 def test_codex_review_returns_findings(repo, write_config, monkeypatch):
     write_config(review_row(["gpt-6.1-terra"]))
-    monkeypatch.setenv("FAKE_CODEX", "say")
-    monkeypatch.setenv("FAKE_CODEX_OUT", f"thinking...\n{FINDINGS}")
+    monkeypatch.setenv("FAKE_REVIEW_OUT", f"thinking...\n{FINDINGS}")
     out = review(repo)
     assert (out["status"], out["engine"]) == ("done", "codex")
     assert [f["severity"] for f in out["findings"]] == ["high", "low"]
@@ -253,8 +256,7 @@ def test_review_never_uses_task_yes_for_openrouter(repo, write_config, monkeypat
 
 def test_malformed_review_is_failed_and_needs_human(repo, write_config, monkeypatch):
     write_config(review_row(["gpt-6.1-terra"]))
-    monkeypatch.setenv("FAKE_CODEX", "say")
-    monkeypatch.setenv("FAKE_CODEX_OUT", "looks fine to me")
+    monkeypatch.setenv("FAKE_REVIEW_OUT", "looks fine to me")
     out = review(repo)
     assert out["status"] == "failed" and out["requires_human_review"] is True
     assert Path(out["log_dir"], "out").read_text().strip() == "looks fine to me"
@@ -312,3 +314,32 @@ def test_research_on_codex_sets_search(repo, write_config, monkeypatch, tmp_path
     fake.chmod(0o755)
     monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
     assert "search=1 sandbox=read-only" in step(repo, role="research")["answer"]
+
+
+def test_codex_answer_without_last_message_keeps_the_end(repo, write_config, monkeypatch):
+    write_config(CODEX_ROW)
+    monkeypatch.setenv("FAKE_CODEX", "say")
+    monkeypatch.setenv("FAKE_CODEX_OUT", "START-OF-STDOUT " + "x" * 5000 + " FINAL-ANSWER")
+    answer = step(repo, "--no-tests")["answer"]
+    assert "START-OF-STDOUT" not in answer and "FINAL-ANSWER" in answer
+
+
+def test_single_call_research_keeps_the_start(repo, write_config, monkeypatch, fake_openrouter):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config(review_row(["sonar"], role="research", engines={"openrouter": True}))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
+    fake_openrouter.chat_body = fake_openrouter.answer("FINDINGS-FIRST " + "x" * 4000 + " LAST-WORDS")
+    (repo / "q.txt").write_text("what changed in the v2 API")
+    answer = step(repo, "--query", f"@{repo / 'q.txt'}", role="research")["answer"]
+    assert answer.startswith("FINDINGS-FIRST") and "LAST-WORDS" not in answer
+
+
+def test_limited_claude_handoff_names_the_engine_that_takes_over(repo, write_config, monkeypatch):
+    write_config(openrouter_row(monkeypatch, ["sonnet", "or-model"]))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()},
+                                                                    "codex": {"status": "limited"}}))
+    monkeypatch.setitem(orchestrate.WRAPPERS, "openrouter", ["true"])
+    (repo / "c.txt").write_text("half")
+    out = step(repo, "--no-tests", "--limited-engine", "claude", "--completed", f"@{repo / 'c.txt'}",
+               "--remaining", f"@{repo / 'c.txt'}")
+    assert out["engine"] == "openrouter" and "## Replacement engine\nopenrouter" in Path(out["handoff"]).read_text()
