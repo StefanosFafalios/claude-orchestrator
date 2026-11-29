@@ -162,7 +162,7 @@ def or_first_scout_and_style(write_config, monkeypatch, task_route):
 @pytest.mark.parametrize("task_route", ["standard", "complex"])
 def test_scout_and_style_review_run_on_openrouter(repo, write_config, monkeypatch, fake_openrouter, task_route):
     classification = or_first_scout_and_style(write_config, monkeypatch, task_route)
-    out = run_approved(repo, {"task": "add unit tests for parser", "args": {"classification": classification}, "agents": SCOUT_AGENTS})
+    out = run_approved(repo, {"task": "add unit tests for parser", "args": {"classification": classification}, "agents": SCOUT_AGENTS}, review=True)
     calls = {c["label"]: c for c in out["calls"]}
     assert out["result"]["route"] == task_route
     assert "scout" not in calls and calls["scout:openrouter"]["exit_code"] == 0

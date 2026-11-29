@@ -255,7 +255,9 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         if offer and (result["engine"] == "none" or i == 2):
             result["openrouter_offer"] = offer
         return _need_human(result, human)
-    result = _result(config, _select(engines, models, exclude=tuple(exclude), allow_openrouter=allow),
+    # The style reviewer is a reviewer too: it rides the review yes, never the task's.
+    result = _result(config, _select(engines, models, exclude=tuple(exclude),
+                                     allow_openrouter=review_allow if role == "style_review" else allow),
                      entry["effort"], per_model)
     if role == "style_review":
         # Skipping style review never needs a human: the main review covers it.

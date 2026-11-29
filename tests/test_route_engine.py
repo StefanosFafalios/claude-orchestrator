@@ -504,6 +504,15 @@ def test_style_review_never_offers(config, monkeypatch):
     assert "openrouter_offer" not in result
 
 
+def test_style_reviewer_rides_the_review_yes_not_the_task_yes(config, monkeypatch):
+    or_first(config, monkeypatch, "style_review", "complex", only=True)
+    s = state()
+    s["openrouter_approvals"] = {"t1": now_iso()}
+    assert route("style_review", "complex", config, s, task_key="t1")["engine"] == "none"
+    s["openrouter_approvals"]["t1:review"] = now_iso()
+    assert route("style_review", "complex", config, s, task_key="t1")["engine"] == "openrouter"
+
+
 def test_adaptive_split_never_picks_openrouter(config, monkeypatch):
     or_first(config, monkeypatch, "implementation", "standard")
     picks = {route("implementation", "standard", config, state(), task_key=f"task-{i}")["engine"] for i in range(50)}

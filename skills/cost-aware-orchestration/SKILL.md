@@ -50,7 +50,7 @@ Workflow:
    `none`, or stop. On yes run `engine_state.py approve-openrouter --task-id <task-id>` and
    route again with the same `--task-id`: `engine: openrouter` then follows, delegate it.
    Headless runs never use OpenRouter. A review offer is always its own question, even after a
-   yes for the task: on yes add `--role review` to `approve-openrouter`.
+   yes for the task (that yes covers the style reviewer too): on yes add `--role review` to `approve-openrouter`.
    Any script exiting 2 means invalid configuration: report the error and stop.
 5. Use the selected Claude model and effort for normal work. Trivial tasks: do them
    directly, no subagents, no review fan-out.
