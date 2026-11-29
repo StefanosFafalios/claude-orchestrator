@@ -249,7 +249,8 @@ order. OpenRouter bills per token and is never used without your yes: when no su
 serves a step (Fable), or every subscription that does is at or below
 `thresholds.openrouter_ask_pct` (5%) remaining, the route carries an `openrouter_offer` and the
 session asks you: OpenRouter, the nearly-out subscription, or stop. A yes
-(`engine_state.py approve-openrouter --task-id <id>`) covers that task for 12 hours. Headless runs
+(`engine_state.py approve-openrouter --task-id <id>`) covers that task for 12 hours, except its reviewer: an OpenRouter reviewer is always asked
+for separately (`--role review`). Headless runs
 (`/smart-task`) never ask, so they never use OpenRouter without a stored yes. The cheap
 OpenRouter decider runs on a standing yes. When all are constrained, the engine with the most remaining quota does one atomic task and a human
 reviews. Full table:

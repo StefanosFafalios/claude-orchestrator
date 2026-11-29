@@ -212,6 +212,8 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
     engines = Engines(config, state)
     approvals = state.get("openrouter_approvals", {})
     allow = allow_openrouter or any(_fresh(approvals.get(k)) for k in (task_key, parent_task_id) if k)
+    # The reviewer needs its own yes (``--role review``); ':' never appears in a task id.
+    review_allow = any(_fresh(approvals.get(f"{k}:review")) for k in (task_key, parent_task_id) if k)
     entry = dict(model_map.row(config, role, task_route, task_type))
     human = False
     per_model = entry.get("model_effort", {})
@@ -241,7 +243,7 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
             [m for m in others if bar - SIMILAR_POINTS <= model_map.score(config, m) < bar], others]
         offer = None
         for i, candidates in enumerate(tiers):
-            result = _result(config, _select(engines, candidates, exclude=tuple(exclude), allow_openrouter=allow),
+            result = _result(config, _select(engines, candidates, exclude=tuple(exclude), allow_openrouter=review_allow),
                              entry["effort"], per_model)
             offer = offer or result.get("openrouter_offer")
             if result["engine"] != "none":

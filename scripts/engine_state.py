@@ -444,8 +444,10 @@ def build_parser() -> argparse.ArgumentParser:
     effort_p.add_argument("--task-id", required=True)
     effort_p.add_argument("--effort", choices=EFFORTS, required=True)
 
-    sub.add_parser("approve-openrouter", help="record the owner's yes to OpenRouter for one task").add_argument(
-        "--task-id", required=True)
+    approve_p = sub.add_parser("approve-openrouter", help="record the owner's yes to OpenRouter for one task")
+    approve_p.add_argument("--task-id", required=True)
+    # A task's yes never covers its reviewer: that is always its own question.
+    approve_p.add_argument("--role", choices=("review",))
     return parser
 
 
@@ -499,7 +501,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "set-effort":
             state["supercritical_efforts"][args.task_id] = args.effort
         elif args.command == "approve-openrouter":
-            state["openrouter_approvals"][args.task_id] = now_iso()
+            key = f"{args.task_id}:{args.role}" if args.role else args.task_id
+            state["openrouter_approvals"][key] = now_iso()
         save_state(state)
     print(json.dumps(state, indent=2))
     return 0

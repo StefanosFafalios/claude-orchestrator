@@ -139,6 +139,11 @@ def test_approve_openrouter_records_task(project):
     assert "t1" in load_state()["openrouter_approvals"]
 
 
+def test_approve_openrouter_review_is_its_own_key(project):
+    assert main(["approve-openrouter", "--task-id", "t1", "--role", "review"]) == 0
+    assert list(load_state()["openrouter_approvals"]) == ["t1:review"]
+
+
 def test_approve_openrouter_rejects_bad_id(project):
     assert main(["approve-openrouter", "--task-id", "a b"]) == 2
 

@@ -345,9 +345,10 @@ def openrouter_only(write_config, monkeypatch, role):
     })
 
 
-def approve(project, prompt, session_id=""):
-    """Store the owner's OpenRouter yes for the hook's task key of ``prompt``."""
+def approve(project, prompt, session_id="", role=None):
+    """Store the owner's OpenRouter yes for the hook's task key of ``prompt`` (``role="review"``: the reviewer's)."""
     key = hashlib.sha256((prompt + "\0" + session_id).encode("utf-8")).hexdigest()[:16]
+    key = f"{key}:{role}" if role else key
     (project / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {key: now_iso()}}))
 
 
@@ -356,7 +357,7 @@ def test_openrouter_only_review_shows_ask(project, write_config, monkeypatch):
     text = context(project, "add a button")
     assert "review=ask:OpenRouter/vendor/model/medium" in text
     assert "codex-reviewer[OpenRouter]" not in text
-    assert "approve-openrouter" in text
+    assert "approve-openrouter" in text and "--role review" in text
 
 
 def test_no_ask_line_without_offer(project, write_config, monkeypatch):
@@ -368,7 +369,7 @@ def test_no_ask_line_without_offer(project, write_config, monkeypatch):
 
 def test_openrouter_review_row_and_run_line(project, write_config, monkeypatch):
     openrouter_only(write_config, monkeypatch, "review")
-    approve(project, "add a button")
+    approve(project, "add a button", role="review")
     text = context(project, "add a button")
     assert "codex-reviewer[OpenRouter]/vendor/model/medium" in text
     run_line = next(line for line in text.splitlines() if line.startswith("OpenRouter: "))

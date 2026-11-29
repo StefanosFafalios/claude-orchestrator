@@ -40,7 +40,8 @@ other scripts and hooks import from it rather than re-implementing them.
 `scripts/model_map.py` resolves the model-centric capability map (`models`, `routing`),
 including optional task-type sub-rows. Claude and Codex (prepaid subscriptions) are chosen first and
 share the adaptive split; OpenRouter is never picked without the owner's yes (a per-task
-`engine_state.py approve-openrouter`, valid 12 hours, or the decider's standing approval). The router offers it
+`engine_state.py approve-openrouter`, valid 12 hours, or the decider's standing approval; the reviewer needs
+its own yes, `--role review`). The router offers it
 (`openrouter_offer`) when no subscription engine serves a row model or all that do are at or below
 `thresholds.openrouter_ask_pct` (5%) remaining; headless routes never offer.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;

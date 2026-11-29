@@ -49,7 +49,8 @@ Workflow:
    OpenRouter `<model>` (pay per use), the returned subscription route when `engine` is not
    `none`, or stop. On yes run `engine_state.py approve-openrouter --task-id <task-id>` and
    route again with the same `--task-id`: `engine: openrouter` then follows, delegate it.
-   Headless runs never use OpenRouter.
+   Headless runs never use OpenRouter. A review offer is always its own question, even after a
+   yes for the task: on yes add `--role review` to `approve-openrouter`.
    Any script exiting 2 means invalid configuration: report the error and stop.
 5. Use the selected Claude model and effort for normal work. Trivial tasks: do them
    directly, no subagents, no review fan-out.
@@ -81,7 +82,7 @@ Workflow:
 11. Run the configured test command. On failure, give the same engine one fix pass with
    only the failing output (via a handoff); if it still fails, hand it once to another
    engine (`--exclude-engine`, or one Claude tier up), then stop and ask.
-12. For review, run `route_engine.py --role review --task-route <route> --implementation-model <model>`.
+12. For review, run `route_engine.py --role review --task-route <route> --implementation-model <model> --task-id <task-id>`.
    The reviewer is chosen by capability, not engine: the cheapest model in the route's row at
    least as capable as the implementer, never the same model that implemented. Trivial
    tasks get no review.

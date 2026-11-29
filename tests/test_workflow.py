@@ -40,12 +40,16 @@ def run(project, scenario):
     return json.loads(out.stdout)
 
 
-def run_approved(project, scenario):
-    """``run`` with the owner's OpenRouter yes stored for the task (OpenRouter never runs without one)."""
+def run_approved(project, scenario, review=False):
+    """``run`` with the owner's OpenRouter yes stored for the task (OpenRouter never runs without one);
+    ``review`` adds the reviewer's own yes."""
     scenario.setdefault("args", {}).setdefault("task_id", "or-task")
     path = project / ".claude" / "engine-state.json"
     data = json.loads(path.read_text()) if path.exists() else {}
-    data.setdefault("openrouter_approvals", {})[scenario["args"]["task_id"]] = now_iso()
+    task_id = scenario["args"]["task_id"]
+    data.setdefault("openrouter_approvals", {})[task_id] = now_iso()
+    if review:
+        data["openrouter_approvals"][f"{task_id}:review"] = now_iso()
     path.write_text(json.dumps(data))
     return run(project, scenario)
 
@@ -807,7 +811,7 @@ def test_main_review_on_openrouter_is_one_call(repo, write_config, monkeypatch, 
                   "routing": {"review": {"standard": {"models": ["or-strong"], "effort": "medium"}}}})
     agents = {"implement:claude": DONE, "review:openrouter": dict(NO_FINDINGS, exit_code=0)}
     out = run_approved(repo, {"task": "add unit tests for parser", "args": {"classification": {"route": "standard", "reason": "t"}},
-                     "agents": agents})
+                     "agents": agents}, review=True)
     review = {c["label"]: c for c in out["calls"]}["review:openrouter"]
     assert "review_run.py" in review["prompt"] and "openrouter_run.py" not in review["prompt"]
     assert "OPENROUTER_MODEL=" in review["prompt"] and "vendor/strong" in review["prompt"]

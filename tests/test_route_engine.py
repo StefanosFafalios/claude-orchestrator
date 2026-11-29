@@ -421,6 +421,19 @@ def test_review_prefers_subscription_over_openrouter(config, monkeypatch):
     assert "openrouter_offer" not in result
 
 
+def test_task_approval_never_covers_the_reviewer(config, monkeypatch):
+    """The OpenRouter reviewer is always its own question, even after a yes for the task."""
+    or_first(config, monkeypatch, "review", "complex", score=99, only=True)
+    s = state()
+    s["openrouter_approvals"] = {"t1": now_iso(), "p1": now_iso()}
+    for ids in ({"task_key": "t1"}, {"task_key": "sub", "parent_task_id": "p1"}):
+        result = route("review", "complex", config, s, implementation_model="sonnet", **ids)
+        assert result["engine"] == "none" and result["openrouter_offer"]["model"] == "vendor/or-model"
+    s["openrouter_approvals"]["p1:review"] = now_iso()
+    result = route("review", "complex", config, s, task_key="sub", parent_task_id="p1", implementation_model="sonnet")
+    assert (result["engine"], result["model"]) == ("openrouter", "vendor/or-model")
+
+
 def test_openrouter_only_row_returns_offer(config, monkeypatch):
     or_first(config, monkeypatch, "scout", "complex", only=True)
     result = route("scout", "complex", config, state())

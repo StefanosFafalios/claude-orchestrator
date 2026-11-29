@@ -94,7 +94,7 @@ def steps_for(tier: str, config: dict, state: dict, task_key: str, permission_mo
     review = route("review", tier, config, state, task_key=task_key,
                    implementation_model=impl["model"] or offered["canonical_model"],
                    permission_mode=permission_mode, task_type=task_type)
-    # task_key on every role: a stored OpenRouter approval covers the whole task.
+    # task_key on every role: a stored OpenRouter approval covers the task (its reviewer needs its own).
     style = route("style_review", tier, config, state, task_key=task_key, task_type=task_type)
     docs = route("docs", tier, config, state, task_key=task_key, task_type=task_type)
 
@@ -202,7 +202,7 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
     elif any(row.startswith("supercritical:") for row in rows):
         lines.append(f"Supercritical {task_key}: user-named effort: engine_state.py set-effort --task-id {task_key} --effort <e>; route with that --task-id.")
     if any("ask:OpenRouter" in row for row in rows):
-        lines.append(f"ask:OpenRouter = pay per use, never without a yes: AskUserQuestion (OpenRouter <model> / subscription route if shown / stop); on yes run engine_state.py approve-openrouter --task-id {task_key}, then route_engine.py with that --task-id.")
+        lines.append(f"ask:OpenRouter = pay per use, never without a yes: AskUserQuestion (OpenRouter <model> / subscription route if shown / stop); on yes run engine_state.py approve-openrouter --task-id {task_key} (plus --role review for a review offer: a task's yes never covers its reviewer), then route_engine.py with that --task-id.")
     lines.extend(rows)
     if "research" in config["routing"]:
         extra = (" Codex: CODEX_SEARCH=1, read-only." if any("research=Codex" in row for row in rows) else "") + (
