@@ -176,6 +176,44 @@ def _paused(log_dir: Path) -> str:
     return lines[-1] if lines else ""
 
 
+def run_tests(config: dict, log_dir: Path) -> dict:
+    """The configured test command's outcome, ``{"skipped": True}`` when none is configured."""
+    command = (config.get("commands", {}).get("test") or "").strip()
+    if not command:
+        return {"skipped": True}
+    with open(log_dir / "test.out", "w", encoding="utf-8") as out:
+        code = subprocess.run(["bash", "-c", command], stdout=out, stderr=subprocess.STDOUT, cwd=project_dir(),
+                              check=False).returncode
+    return {"command": command, "exit_code": code, "passed": code == 0, "tail": redact(_tail(log_dir / "test.out", 1500))}
+
+
+def _fix_pass(args: argparse.Namespace, config: dict, routed: dict, result: dict, brief: str, before: dict) -> dict:
+    """Tests after a Codex/OpenRouter implementation, then one fix pass on the same engine when they fail."""
+    log_dir = Path(result["log_dir"])
+    tests = run_tests(config, log_dir)
+    if tests.get("passed") is False:
+        fix_dir = log_dir / "fix"
+        fix_dir.mkdir()
+        handoff = _handoff(args, fix_dir, routed["engine"], brief,
+                           "The implementation is in the current diff; the project tests fail.",
+                           "Make the failing tests pass with the smallest change. Do not rewrite or broaden the implementation.",
+                           tests["tail"], name="fix-handoff.md", source=routed["engine"])
+        code, _ = run_wrapper(routed["engine"], routed, handoff, "workspace-write", fix_dir, {})
+        result["files_changed"] = changed_files(before, snapshot(project_dir()))
+        if code in (42, 44):
+            reason = _limit(routed["engine"], code, fix_dir, args.task_id)
+            result["fallback_events"].append({"from": routed["engine"], "to": None, "reason": f"{reason} during fix"})
+        elif code == 43:
+            run = _paused(fix_dir)
+            return dict(result, status="paused", run_id=run, requires_human_review=True, tests=tests,
+                        resume=f"openrouter_run.py --resume {run}", stop=f"openrouter_run.py --stop {run}")
+        else:
+            tests = run_tests(config, fix_dir)
+    if tests.get("passed") is False:
+        result["requires_human_review"] = True
+    return dict(result, tests=tests)
+
+
 def step(args: argparse.Namespace) -> dict:
     config = load_config()
     root = project_dir()
@@ -237,7 +275,10 @@ def step(args: argparse.Namespace) -> dict:
         _state_cmd("record-result", "--engine", engine, "--task-id", args.task_id, "--status", "success" if code == 0 else "failed")
         if code != 0:
             return dict(result, status="failed", error=redact(_tail(log_dir / "err", 1500) or answer[-1500:]))
-        return dict(result, status="done", answer=answer)
+        result = dict(result, status="done", answer=answer)
+        if args.role == "implementation" and not args.no_tests:
+            result = _fix_pass(args, config, routed, result, brief, before)
+        return result
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -260,20 +301,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limited-engine", choices=ENGINES, help="a Claude agent the caller ran hit its usage limit")
     p.add_argument("--completed", help="with --limited-engine: work done so far; @file reads a file")
     p.add_argument("--remaining", help="with --limited-engine: work left; @file reads a file")
+    t = sub.add_parser("tests", help="run the configured test command")
+    t.add_argument("--task-id", required=True)
     return parser
 
 
 def main(argv: list | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.limited_engine and not (args.completed and args.remaining):
+    if getattr(args, "limited_engine", None) and not (args.completed and args.remaining):
         print("error: --limited-engine needs --completed and --remaining", file=sys.stderr)
         return 2
-    if not TASK_ID_RE.match(args.task_id) or (args.parent_task_id and not TASK_ID_RE.match(args.parent_task_id)):
+    parent = getattr(args, "parent_task_id", None)
+    if not TASK_ID_RE.match(args.task_id) or (parent and not TASK_ID_RE.match(parent)):
         print(f"error: unsafe task id {args.task_id!r}", file=sys.stderr)
         return 2
     try:
-        result = step(args)
+        if args.command == "tests":
+            result = {"status": "done", "tests": run_tests(load_config(), step_dir(args.task_id, "tests"))}
+        else:
+            result = step(args)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -173,3 +173,38 @@ def test_ordinary_error_is_failed_without_fallback(repo, write_config, monkeypat
     out = step(repo, "--no-tests")
     assert (out["status"], out["fallback_events"]) == ("failed", []) and "boom" in out["error"]
     assert load_state()["codex"]["last_result"]["status"] == "failed"
+
+
+def with_test_command(command):
+    return dict(CODEX_ROW, commands={"test": command})
+
+
+def test_no_test_command_reports_skipped(repo, write_config):
+    write_config(CODEX_ROW)
+    assert step(repo)["tests"] == {"skipped": True}
+
+
+def test_failing_tests_get_one_fix_pass_then_flag_human(repo, write_config):
+    write_config(with_test_command("test -f fixed"))
+    out = step(repo)
+    assert out["status"] == "done" and out["tests"]["passed"] is False and out["requires_human_review"] is True
+    assert Path(out["log_dir"], "fix", "out").exists()
+    assert sum(1 for _ in Path(out["log_dir"]).parent.iterdir()) == 1  # the fix pass logs inside the same step dir
+
+
+def test_fix_pass_that_passes(repo, write_config, monkeypatch, tmp_path):
+    write_config(with_test_command("test -f fixed"))
+    fake = tmp_path / "codex.sh"
+    fake.write_text("#!/bin/sh\nif [ -f first ]; then touch fixed; else touch first; fi\n")
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
+    out = step(repo)
+    assert out["tests"]["passed"] is True and out["requires_human_review"] is False
+    assert out["files_changed"] == ["first", "fixed"]
+
+
+def test_tests_subcommand(repo, write_config):
+    write_config(with_test_command("echo ok-run"))
+    code, raw = call("tests", "--task-id", "t1")
+    out = json.loads(raw)
+    assert code == 0 and out["status"] == "done" and out["tests"]["passed"] is True and "ok-run" in out["tests"]["tail"]
