@@ -969,3 +969,48 @@ def test_rerun_resumes_even_when_reclassified_lower(repo, write_config):
     impl = [c for c in out["calls"] if c["label"] == "implement:claude"]
     assert ".t1/" in impl[0]["prompt"] and ".t2/" in impl[1]["prompt"]
     assert out["result"]["route"] == "complex"  # the plan's route, not the lower rerun classification
+
+
+def test_rerun_of_a_finished_unreviewed_plan_goes_straight_to_review(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    first = split_scenario(**{"review:claude": None})  # the review fails: the plan is complete but unreviewed
+    first["args"]["task_id"] = "review-me"
+    run(repo, first)
+    saved = json.loads((repo / ".claude/orchestrator/runs/review-me/plan.json").read_text())
+    assert [t["status"] for t in saved["tasks"]] == ["done", "done"] and not saved.get("reviewed")
+    (repo / "earlier.py").write_text("x = 1\n")  # an earlier task's edit, still uncommitted
+    (repo / "café.py").write_text("x = 1\n")  # git quotes non-ASCII names unless told not to
+    (repo / "staged.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "staged.py"], cwd=repo, check=True)  # staged in a repo with no commits yet
+    second = split_scenario(**{"review:style": NO_FINDINGS})
+    second["args"]["task_id"] = "review-me"
+    out = run(repo, second)
+    calls = labels(out["calls"])
+    assert "implement:claude" not in calls and "plan" not in calls and calls.count("review:claude") == 1
+    assert {"earlier.py", "café.py", "staged.py"} <= set(out["result"]["files_changed"])
+    assert out["result"]["summary"] == "Tasks t1, t2 done"
+    assert [t["id"] for t in out["result"]["tasks"]] == ["t1", "t2"]
+    saved = json.loads((repo / ".claude/orchestrator/runs/review-me/plan.json").read_text())
+    assert saved["reviewed"] is True
+
+
+def test_a_reviewed_plan_is_planned_again_on_a_rerun(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    first = split_scenario(**{"review:style": NO_FINDINGS})
+    first["args"]["task_id"] = "again"
+    run(repo, first)
+    second = split_scenario()
+    second["args"]["task_id"] = "again"
+    out = run(repo, second)
+    assert "plan" in labels(out["calls"]) and labels(out["calls"]).count("implement:claude") == 2
+
+
+def test_an_earlier_runs_research_is_not_added_to_the_briefs(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    run_dir = repo / ".claude/orchestrator/runs/stale"
+    run_dir.mkdir(parents=True)
+    (run_dir / "research.md").write_text("STALEMARK")
+    scenario = split_scenario()
+    scenario["args"]["task_id"] = "stale"
+    run(repo, scenario)
+    assert "STALEMARK" not in (run_dir / "tasks/t1.md").read_text()
