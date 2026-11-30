@@ -80,7 +80,7 @@ Workflow:
    [--parent-task-id <id's own parent>] [--task-type <type>] --brief @<brief>`, after a Claude task `tests --task-id <sub_task_id>` with
    step 11's one fix pass, then `plan --task-id <id> --next --done <tid> --model <m>...` (the result's
    `model` plus each fallback event's `model`; the agent's model for Claude). Red tests, `failed`,
-   `blocked` or `paused`: stop and ask (the task stays pending). `complete`: review and style once
+   `blocked` or `paused`: record its writers (`plan --next --model <m>...`), stop and ask (the task stays pending). `complete`: review and style once
    at the overall route (`top_tier` when higher) with one `--implementation-model` per
    `implementation_models`, fixes at that tier, docs last. Only split tasks may sit below the overall tier.
 9. When executing a written plan, including Superpowers `executing-plans` or

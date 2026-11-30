@@ -950,3 +950,22 @@ def test_review_runs_at_a_floored_task_tier_above_the_route(repo, write_config):
     out = run(repo, split_scenario(plan=dict(PLAN, tasks=tasks)))
     reviews = [line for line in route_commands(out) if "--role review" in line]
     assert out["result"]["route"] == "critical" and "--task-route critical" in reviews[-1]
+
+
+def test_rerun_resumes_even_when_reclassified_lower(repo, write_config):
+    write_config({"engines": {"codex": False}, "commands": {"test": "false"}})
+    first = split_scenario(**{"implement:claude": [DONE, DONE]})
+    first["args"]["task_id"] = "resume-low"
+    stopped = run(repo, first)
+    assert "task_id: resume-low" in stopped["result"]["summary"]
+    saved = json.loads((repo / ".claude/orchestrator/runs/resume-low/plan.json").read_text())
+    assert saved["tasks"][0]["status"] == "pending" and saved["tasks"][0]["models"]  # the stopped task's writer is kept
+    write_config({"engines": {"codex": False}, "commands": {"test": "true"}})
+    second = split_scenario()
+    second["args"].update(task_id="resume-low", classification={"route": "standard", "reason": "test"})
+    out = run(repo, second)
+    calls = labels(out["calls"])
+    assert "plan" not in calls and "scout" not in calls
+    impl = [c for c in out["calls"] if c["label"] == "implement:claude"]
+    assert ".t1/" in impl[0]["prompt"] and ".t2/" in impl[1]["prompt"]
+    assert out["result"]["route"] == "complex"  # the plan's route, not the lower rerun classification

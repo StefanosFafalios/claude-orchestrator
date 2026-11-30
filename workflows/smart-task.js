@@ -419,7 +419,7 @@ async function splitPlan(file, lines = []) {
   const [task, research, objective] = ['task.txt', 'research.md', 'objective.txt'].map(f => q(`${RUN}/${f}`))
   const r = await bash(script([
     `mkdir -p ${q(RUN)}`, ...lines,
-    `{ cat ${task}; if [ -f ${research} ]; then printf '\n\n'; cat ${research}; fi; } > ${objective}`,
+    `{ cat ${task}; if [ -f ${research} ]; then echo; echo; cat ${research}; fi; } > ${objective}`,
     `${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --task-route ${ROUTE} --plan @${q(file)} --objective @${objective}`,
   ]), 'plan:split', 'Plan')
   if (r.exit_code !== 0) { log(`no split: orchestrate.py plan exited ${r.exit_code}`); return }
@@ -428,11 +428,13 @@ async function splitPlan(file, lines = []) {
   SPLIT = out
   log(`split: ${out.tasks.map(t => `${t.id} ${t.tier}`).join(', ')}${out.notes.length ? ` (${out.notes.join('; ')})` : ''}`)
 }
-// A rerun with the same task id resumes an unfinished split plan instead of planning again.
+// A rerun with the same task id resumes an unfinished split plan instead of planning again, at the plan's route
+// or higher (a rerun classified lower never lowers the final review).
 async function resumeSplit() {
   const r = await bash(`${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --next`, 'plan:resume', 'Plan')
   const out = r.exit_code === 0 ? parseJson(r.stdout, 'plan:resume') : {}
   if (out.status !== 'next') return false
+  if (ROUTES.indexOf(out.route) > ROUTES.indexOf(ROUTE)) ROUTE = out.route
   SPLIT = { tasks: [], notes: [], next: out.task }
   for (const id of out.done) taskResults.push({ id, earlier_run: true })
   log(`resuming the split plan at ${out.task.id} (done: ${out.done.join(', ') || 'none'})`)
@@ -456,7 +458,6 @@ async function plan(split = false) {
   }
   if (planned || ARGS.handoff) return null
   planned = true
-  if (split && SAFE_ID.test(String(ARGS.task_id || '')) && await resumeSplit()) return null
   phase('Plan')
   const prompt = `Task (${ROUTE}): ${TASK}${context}\n\nAssess and return a minimal implementation plan.`
   if (ar.engine === 'claude') {
@@ -548,17 +549,19 @@ async function researchPass(query) {
   await bash(script([`mkdir -p ${q(RUN)}`, heredoc(`${RUN}/research.md`, section)]), 'research:save', 'Research')
 }
 
+// A rerun of a stopped split plan (same task id) goes straight to its pending task: its briefs already hold the context.
+const resumed = !ARGS.handoff && SAFE_ID.test(String(ARGS.task_id || '')) && await resumeSplit()
 // A resumed handoff already carries its context: no scout or plan.
-if (ROUTE !== 'trivial' && !ARGS.handoff) {
+if (!resumed && ROUTE !== 'trivial' && !ARGS.handoff) {
   phase('Scout')
   const scoutStop = await scoutPass()
   if (scoutStop) return scoutStop
 }
 if (impl.engine === 'none') return noEngine()
-if (ROUTE !== 'trivial' && !ARGS.handoff && classification.needs_research === true) {
+if (!resumed && ROUTE !== 'trivial' && !ARGS.handoff && classification.needs_research === true) {
   await researchPass(typeof classification.research_query === 'string' ? classification.research_query.trim() : '')
 }
-const planStop = await plan(true)
+const planStop = resumed ? null : await plan(true)
 if (planStop) return planStop
 
 async function runClaude(tier, handoffPath, prompt = null) {
@@ -616,7 +619,13 @@ async function escalation(job, engine, tier) {
 // a pause, a failure or red tests stop the run. Returns {result, tests, engine, tier, models} or {stopped}.
 async function implement(job, first) {
   const task = job !== MAIN
-  const halt = (why, files = []) => ({ stopped: stop(task ? taskStopSummary(job, why) : why, files) })
+  const halt = async (why, files = []) => {
+    // A stopped task stays pending; its writers are recorded now so they never review it after a rerun.
+    if (task && own.size) {
+      await bash(`${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --next${[...own].map(m => ` --model ${q(m)}`).join('')}`, 'plan:writers', 'Implement')
+    }
+    return { stopped: stop(task ? taskStopSummary(job, why) : why, files) }
+  }
   const tried = new Set()
   const own = new Set()  // the models that wrote this job's code
   const wrote = m => { if (m) { writers.add(m); own.add(m) } }
@@ -730,7 +739,7 @@ async function implement(job, first) {
 function taskStopSummary(job, why) {
   const done = taskResults.map(t => t.id).join(', ') || 'none'
   return `Split plan stopped at task ${job.id} (still pending): ${why}. Tasks done: ${done}; their edits stay in the tree. ` +
-    `Next task: orchestrate.py plan --task-id ${TASK_ID} --next.`
+    `Rerun /smart-task with task_id: ${TASK_ID} to resume at ${job.id}.`
 }
 
 let engine = impl.engine

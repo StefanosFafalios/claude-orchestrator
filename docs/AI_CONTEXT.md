@@ -52,8 +52,10 @@ output stays in `.claude/orchestrator/runs/<task-id>/<NN>-<role>/` and stdout is
 content hashes taken before and after the step, so a dirty tree before the step never counts.
 `orchestrate.py plan` stores an architect task list (`--plan`: validated, tiers capped at the overall
 tier and raised to the keyword floor, one brief per task under `runs/<task-id>/tasks/`) and walks it
-(`--next --done <tid> --model <m>`); the caller runs each task with `step --task-id <task-id>.<tid>
---parent-task-id <task-id>` and reviews once at the overall tier. `smart-task.js` does this for its own plans.
+(`--next --done <tid> --model <m>`; `--model` without `--done` records a stopped task's writers); the caller
+runs each task with `step --task-id <task-id>.<tid> --parent-task-id <task-id>` (plus that task's own parent:
+`--parent-task-id` repeats) and reviews once at the overall tier, or at `top_tier` when the floor raised a task
+above it. `smart-task.js` does this for its own plans and resumes an unfinished one on a rerun with the same task id.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run

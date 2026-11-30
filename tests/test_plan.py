@@ -170,3 +170,11 @@ def test_complete_names_the_highest_task_tier(repo):
     plan(repo, {"tasks": [dict(TWO["tasks"][0], goal="store the password hash"), TWO["tasks"][1]]})
     nxt("--done", "t1")
     assert nxt("--done", "t2")["top_tier"] == "critical"
+
+
+def test_models_without_done_go_to_the_pending_task(repo):
+    plan(repo, TWO)
+    assert nxt("--model", "sonnet")["task"]["id"] == "t1"  # a stopped task's writer, still pending
+    nxt("--done", "t1", "--model", "opus")
+    saved = json.loads((repo / ".claude/orchestrator/runs/P1/plan.json").read_text())
+    assert saved["tasks"][0]["models"] == ["sonnet", "opus"]
