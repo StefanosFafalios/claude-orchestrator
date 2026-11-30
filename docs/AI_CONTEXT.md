@@ -55,7 +55,8 @@ tier and raised to the keyword floor, one brief per task under `runs/<task-id>/t
 (`--next --done <tid> --model <m>`; `--model` without `--done` records a stopped task's writers); the caller
 runs each task with `step --task-id <task-id>.<tid> --parent-task-id <task-id>` (plus that task's own parent:
 `--parent-task-id` repeats) and reviews once at the overall tier, or at `top_tier` when the floor raised a task
-above it. `smart-task.js` does this for its own plans and resumes an unfinished one on a rerun with the same task id.
+above it. `smart-task.js` does this for its own plans and resumes an unfinished one on a rerun with the same task id
+(at the review when every task is done; `plan --next --reviewed` marks a passed review, after which a rerun plans afresh).
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run

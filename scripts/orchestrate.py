@@ -570,14 +570,20 @@ def plan_next(args: argparse.Namespace) -> dict:
         task = next(t for t in plan["tasks"] if t["id"] == _next_task(plan)["id"])
         task["models"] += [m for m in dict.fromkeys(redact(m) for m in args.model) if m not in task["models"]]
         _save_plan(path, plan)
-    done = [t["id"] for t in plan["tasks"] if t["status"] == "done"]
     task = _next_task(plan)
+    if args.reviewed:  # the final review ran: a rerun with this id plans afresh instead of reviewing again
+        if task:
+            return {"status": "failed", "reason": f"{task['id']} is still pending"}
+        plan["reviewed"] = True
+        _save_plan(path, plan)
+    done = [t["id"] for t in plan["tasks"] if t["status"] == "done"]
     if task:
         return {"status": "next", "task": task, "done": done, "route": plan["route"]}
     models = list(dict.fromkeys(m for t in plan["tasks"] for m in t["models"]))
     # A task the keyword floor raised above the overall tier makes the whole change that tier for review.
     top = max((t["tier"] for t in plan["tasks"]), key=ROUTES.index)
-    return {"status": "complete", "implementation_models": models, "done": done, "top_tier": top}
+    return {"status": "complete", "implementation_models": models, "done": done, "top_tier": top,
+            "route": plan["route"], "reviewed": bool(plan.get("reviewed"))}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -613,6 +619,7 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--done", help="with --next: the task that just finished")
     pl.add_argument("--model", action="append", help="with --next: every model that wrote the --done task's code "
                                                      "(without --done: the pending task's, when it stopped)")
+    pl.add_argument("--reviewed", action="store_true", help="with --next: the final review of a complete plan ran")
     pl.add_argument("--objective", help="the overall objective; @file reads a file")
     t = sub.add_parser("tests", help="run the configured test command")
     t.add_argument("--task-id", required=True)
@@ -626,8 +633,8 @@ def main(argv: list | None = None) -> int:
         print("error: --limited-engine needs --completed and --remaining", file=sys.stderr)
         return 2
     if args.command == "plan" and (not (args.next or (args.plan and args.task_route))
-                                   or ((args.done or args.model) and not args.next)):
-        print("error: plan needs --plan with --task-route, or --next [--done <id> [--model <m>]]", file=sys.stderr)
+                                   or ((args.done or args.model or args.reviewed) and not args.next)):
+        print("error: plan needs --plan with --task-route, or --next [--done <id> [--model <m>]] [--reviewed]", file=sys.stderr)
         return 2
     parents = getattr(args, "parent_task_id", None) or []
     if not TASK_ID_RE.match(args.task_id) or not all(TASK_ID_RE.match(p) for p in parents):

@@ -178,3 +178,20 @@ def test_models_without_done_go_to_the_pending_task(repo):
     nxt("--done", "t1", "--model", "opus")
     saved = json.loads((repo / ".claude/orchestrator/runs/P1/plan.json").read_text())
     assert saved["tasks"][0]["models"] == ["sonnet", "opus"]
+
+
+def test_reviewed_marks_only_a_complete_plan(repo):
+    plan(repo, TWO)
+    assert nxt("--reviewed")["status"] == "failed"  # t1 and t2 still pending
+    nxt("--done", "t1")
+    out = nxt("--done", "t2")
+    assert out["status"] == "complete" and out["reviewed"] is False and out["route"] == "complex"
+    assert nxt("--reviewed")["reviewed"] is True and nxt()["reviewed"] is True
+
+
+def test_reviewed_without_next_is_a_usage_error(repo):
+    assert call("plan", "--task-id", "P1", "--reviewed")[0] == 2
+
+
+def test_task_id_with_a_trailing_newline_is_rejected(repo):
+    assert call("plan", "--task-id", "P1\n", "--next")[0] == 2

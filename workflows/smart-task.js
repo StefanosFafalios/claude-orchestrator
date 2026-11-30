@@ -292,6 +292,7 @@ const fallbackEvents = []
 const rerouteEvents = []
 const handoffs = []
 const taskResults = []  // split plans: one {id, tier, engine, model, tests} per finished task
+const writers = new Set()  // every model that wrote code; none of them may review it
 let requiresHumanReview = Boolean(impl.requires_human_review)
 
 // Stop the workflow for a human.
@@ -411,15 +412,16 @@ let scoutFiles = []
 let context = ''
 let planned = false
 let researched = false
+let researchSaved = false  // research.md holds this run's report (an earlier run with the task id may have left one)
 let SPLIT = null  // orchestrate.py plan's result when the architect's task list splits
 
 // Store the architect's reply (in `file`, written by `lines`) as a task list; anything but a split keeps one implementation.
-// The briefs' objective is the task plus any research report, joined on disk (never resent through bash()).
+// The briefs' objective is the task plus this run's research report, joined on disk (never resent through bash()).
 async function splitPlan(file, lines = []) {
   const [task, research, objective] = ['task.txt', 'research.md', 'objective.txt'].map(f => q(`${RUN}/${f}`))
   const r = await bash(script([
     `mkdir -p ${q(RUN)}`, ...lines,
-    `{ cat ${task}; if [ -f ${research} ]; then echo; echo; cat ${research}; fi; } > ${objective}`,
+    `{ cat ${task};${researchSaved ? ` echo; echo; cat ${research};` : ''} } > ${objective}`,
     `${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --task-route ${ROUTE} --plan @${q(file)} --objective @${objective}`,
   ]), 'plan:split', 'Plan')
   if (r.exit_code !== 0) { log(`no split: orchestrate.py plan exited ${r.exit_code}`); return }
@@ -429,15 +431,20 @@ async function splitPlan(file, lines = []) {
   log(`split: ${out.tasks.map(t => `${t.id} ${t.tier}`).join(', ')}${out.notes.length ? ` (${out.notes.join('; ')})` : ''}`)
 }
 // A rerun with the same task id resumes an unfinished split plan instead of planning again, at the plan's route
-// or higher (a rerun classified lower never lowers the final review).
+// or higher (a rerun classified lower never lowers the final review). A plan whose tasks are all done but whose
+// review never passed resumes at the review.
 async function resumeSplit() {
   const r = await bash(`${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --next`, 'plan:resume', 'Plan')
   const out = r.exit_code === 0 ? parseJson(r.stdout, 'plan:resume') : {}
-  if (out.status !== 'next') return false
-  if (ROUTES.indexOf(out.route) > ROUTES.indexOf(ROUTE)) ROUTE = out.route
-  SPLIT = { tasks: [], notes: [], next: out.task }
+  const atReview = out.status === 'complete' && !out.reviewed
+  if (out.status !== 'next' && !atReview) return false
+  const route = atReview && ROUTES.indexOf(out.top_tier) > ROUTES.indexOf(out.route) ? out.top_tier : out.route
+  if (ROUTES.indexOf(route) > ROUTES.indexOf(ROUTE)) ROUTE = route
+  if (atReview) for (const m of out.implementation_models) writers.add(m)
+  SPLIT = { tasks: [], notes: [], next: atReview ? null : out.task }
   for (const id of out.done) taskResults.push({ id, earlier_run: true })
-  log(`resuming the split plan at ${out.task.id} (done: ${out.done.join(', ') || 'none'})`)
+  log(atReview ? 'resuming the split plan at its review (every task is done)'
+    : `resuming the split plan at ${out.task.id} (done: ${out.done.join(', ') || 'none'})`)
   return true
 }
 const claudeSplit = p => Array.isArray(p.tasks) && p.tasks.length > 1
@@ -546,7 +553,8 @@ async function researchPass(query) {
   if (!report) { log(`research failed (${tier.engine}); continuing without it`); return }
   const section = `Research report (${tier.model}):\n${report}`
   context += `\n\n${section}`
-  await bash(script([`mkdir -p ${q(RUN)}`, heredoc(`${RUN}/research.md`, section)]), 'research:save', 'Research')
+  const saved = await bash(script([`mkdir -p ${q(RUN)}`, heredoc(`${RUN}/research.md`, section)]), 'research:save', 'Research')
+  researchSaved = saved.exit_code === 0
 }
 
 // A rerun of a stopped split plan (same task id) goes straight to its pending task: its briefs already hold the context.
@@ -588,7 +596,6 @@ async function runClaude(tier, handoffPath, prompt = null) {
 
 // ---------------------------------------------------------------------------
 const enginesUsed = new Set()
-const writers = new Set()  // every model that wrote code; none of them may review it
 const testCommand = ((CONFIG.commands || {}).test || '').trim()
 const fixEvents = []
 
@@ -776,7 +783,27 @@ if (SPLIT) {
       }
     }
   }
-  result = { ...result, files_changed: [...files], summary: `Tasks ${taskResults.map(t => t.id).join(', ')} done; last: ${result.summary || ''}` }
+  if (resumed) {
+    // Earlier runs' edits are uncommitted: list what git sees, the same changes the review reads.
+    // quotepath=off: raw names, not quoted escapes; --cached: a repo with no commit yet has no HEAD to diff against.
+    const g = await bash('git -c core.quotepath=off diff --name-only --relative HEAD 2>/dev/null || ' +
+      'git -c core.quotepath=off diff --name-only --relative --cached; git -c core.quotepath=off ls-files --others --exclude-standard',
+    'files:git', 'Implement')
+    for (const f of g.stdout.split('\n').map(l => l.trim())) if (f && !f.startsWith('.claude/')) files.add(f)
+  }
+  if (!result) {
+    // Every task was done in an earlier run: only the tests and the review are left.
+    engine = 'none'
+    tier = { model: null, effort: null }
+    tests = testCommand ? await runTests('test', 'Test') : { command: null, skipped: true }
+    if (!tests.skipped && !tests.passed) {
+      return stop(`Split plan: every task is done but the tests fail (exit ${tests.exit_code}). ` +
+        `Fix them, then rerun /smart-task with task_id: ${TASK_ID} for the review.`, [...files])
+    }
+    result = { ok: true, status: 'done', summary: '' }
+  }
+  const last = result.summary ? `; last: ${result.summary}` : ''
+  result = { ...result, files_changed: [...files], summary: `Tasks ${taskResults.map(t => t.id).join(', ')} done${last}` }
 } else {
   const handoff = ARGS.handoff && /^[A-Za-z0-9._\/-]+\.md$/.test(ARGS.handoff) ? ARGS.handoff : null
   const r = await implement(MAIN, { engine, tier, handoff })
@@ -874,6 +901,11 @@ reviewFindings = [...reviewFindings, ...styleFindings].sort((a, b) => rank(a) - 
 // ---------------------------------------------------------------------------
 phase('Finalize')
 const success = result.ok && (tests.skipped || tests.passed)
+// A passed review closes a split plan: a later rerun with this task id plans afresh instead of reviewing again.
+if (SPLIT && success && reviewEngine !== 'none' && !requiresHumanReview) {
+  const m = await bash(`${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --next --reviewed`, 'plan:reviewed', 'Finalize')
+  if (m.exit_code !== 0) log(`could not mark the split plan reviewed (exit ${m.exit_code}): a rerun with this task id reviews again`)
+}
 const limitedEngines = new Set(fallbackEvents.map(e => e.from))
 const records = [...enginesUsed, reviewEngine]
   .filter((e, i, all) => e !== 'none' && all.indexOf(e) === i && !limitedEngines.has(e))

@@ -58,7 +58,10 @@ Steps:
    To resume after an interruption, relaunch with `resumeFromRunId`, or pass
    `handoff: ".claude/orchestrator/handoffs/<task-id>.md"` and the original `task_id`
    to continue from a saved handoff. A split plan that stopped at a task resumes there when
-   relaunched with the same task and the original `task_id` (no new scout or architect call).
+   relaunched with the same task and the original `task_id` (no new scout or architect call);
+   one whose tasks are all done but whose review did not pass resumes at the review. In a
+   resumed run's `tasks`, earlier runs' tasks appear as `{id, earlier_run: true}`, and
+   `files_changed` lists every uncommitted change git sees.
 5. Save the returned JSON as `.claude/orchestrator/results/<task_id>.md` (a short
    summary followed by the JSON in a fenced block).
 6. Report the selected engine, model, effort, files changed, test results,
