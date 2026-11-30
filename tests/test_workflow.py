@@ -168,7 +168,8 @@ def test_scout_usage_limit_on_openrouter_marks_it_and_the_task_continues(repo, w
     calls = out["calls"]
     assert labels(calls).count("step:scout") == 1, "never retried on OpenRouter"
     assert state(repo)["openrouter"]["status"] == "limited"
-    assert {"phase": "scout", "from": "openrouter", "to": None, "reason": "openrouter usage limit"} in out["result"]["fallback_events"]
+    assert {"phase": "scout", "from": "openrouter", "to": None, "reason": "openrouter usage limit",
+            "model": "vendor/cheap"} in out["result"]["fallback_events"]
     assert "implement:claude" in labels(calls)
 
 
@@ -846,3 +847,46 @@ def test_runner_crash_after_implementation_degrades_to_human_review(repo, write_
     result = out["result"]
     assert result["implementation_engine"] == "claude" and result["review_engine"] == "none"
     assert result["requires_human_review"] is True and result["review_findings"] == []
+
+
+SPLIT = dict(PLAN, tasks=[
+    {"id": "t1", "goal": "rename the helper", "tier": "standard", "files": ["app.py"], "depends_on": [], "acceptance": "tests pass"},
+    {"id": "t2", "goal": "rework the scheduler", "tier": "complex", "files": ["app.py"], "depends_on": ["t1"], "acceptance": "tests pass"}])
+
+
+def split_scenario(**agents):
+    return {"task": "rework the scheduler and rename the helper",
+            "args": {"classification": {"route": "complex", "reason": "test"}},
+            "agents": dict({"scout": {"files": [], "impact": "x"}, "plan": SPLIT,
+                            "implement:claude": [DONE, DONE], "review:claude": NO_FINDINGS}, **agents)}
+
+
+def test_split_plan_runs_each_task_at_its_tier_then_one_review(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    out = run(repo, split_scenario())
+    impl = [c for c in out["calls"] if c["label"] == "implement:claude"]
+    assert [c["effort"] for c in impl] == ["medium", "high"]  # standard row, then complex row
+    assert ".t1/" in impl[0]["prompt"] and ".t2/" in impl[1]["prompt"]  # each points at its own step's brief.md
+    brief = next((repo / ".claude/orchestrator/runs").glob("*.t1/*-implementation/brief.md")).read_text()
+    assert "rename the helper" in brief and "Not yours: t2" in brief
+    assert labels(out["calls"]).count("review:claude") == 1
+    assert [(t["id"], t["tier"]) for t in out["result"]["tasks"]] == [("t1", "standard"), ("t2", "complex")]
+    saved = json.loads((repo / ".claude/orchestrator/runs" / out["result"]["task_id"] / "plan.json").read_text())
+    assert [t["status"] for t in saved["tasks"]] == ["done", "done"]
+    assert any("--task-id" in c["command"] and ".t1" in c["command"] for c in out["calls"] if c["kind"] == "bash")
+
+
+def test_split_task_with_red_tests_stops_before_the_next(repo, write_config):
+    write_config({"engines": {"codex": False}, "commands": {"test": "false"}})
+    out = run(repo, split_scenario(**{"implement:claude": [DONE, DONE, DONE]}))
+    impl = [c for c in out["calls"] if c["label"] == "implement:claude"]
+    assert impl and not any(".t2/" in c["prompt"] for c in impl)  # t2 never ran
+    assert "review:claude" not in labels(out["calls"]) and out["result"]["requires_human_review"]
+    saved = json.loads(next((repo / ".claude/orchestrator/runs").glob("*/plan.json")).read_text())
+    assert saved["tasks"][0]["status"] == "pending"
+
+
+def test_one_task_plan_runs_as_today(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    out = run(repo, split_scenario(plan=dict(PLAN, tasks=SPLIT["tasks"][:1]), **{"implement:claude": [DONE]}))
+    assert labels(out["calls"]).count("implement:claude") == 1 and out["result"]["tasks"] == []

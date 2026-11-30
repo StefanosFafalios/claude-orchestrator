@@ -122,6 +122,23 @@ const PLAN_SCHEMA = {
     test_strategy: { type: 'string' },
     rollback: { type: 'string' },
     research_query: { type: 'string', description: 'a generic question (no code, paths or project names), only if outside knowledge is still needed' },
+    tasks: {
+      type: 'array',
+      description: 'only when splitting is clearly cheaper: at most 8 parts, each leaving the tests passing, in dependency order',
+      items: {
+        type: 'object',
+        required: ['id', 'goal', 'tier'],
+        properties: {
+          id: { type: 'string', description: 't1, t2, ...' },
+          goal: { type: 'string' },
+          tier: { type: 'string', enum: ['standard', 'complex', 'critical'] },
+          type: { type: 'string' },
+          files: { type: 'array', items: { type: 'string' } },
+          depends_on: { type: 'array', items: { type: 'string' } },
+          acceptance: { type: 'string' },
+        },
+      },
+    },
   },
 }
 const RESEARCH_SCHEMA = {
@@ -220,8 +237,19 @@ const TYPE = String(classification.type || '')
 const ROUTE_FLAGS = ` --task-id ${q(TASK_ID)} --headless --permission-mode ${q(ARGS.permission_mode || 'default')}` +
   (PARENT ? ` --parent-task-id ${q(PARENT)}` : '') + (TYPE ? ` --task-type ${q(TYPE)}` : '')
 
+// A job is what one implementation routes under. MAIN follows reroutes; a split task has its own tier and sub-task id,
+// with the workflow's task as its parent (OpenRouter approvals and supercritical effort are looked up there).
+const MAIN = { get route() { return ROUTE }, taskId: TASK_ID, flags: ROUTE_FLAGS }
+function taskJob(t) {
+  const taskId = `${TASK_ID}.${t.id}`
+  const type = t.type || TYPE
+  return { id: t.id, route: t.tier, taskId, brief: t.brief,
+    flags: ` --task-id ${q(taskId)} --headless --permission-mode ${q(ARGS.permission_mode || 'default')} --parent-task-id ${q(TASK_ID)}` +
+      (type ? ` --task-type ${q(type)}` : '') }
+}
+
 phase('Route')
-const routeCmd = (role, extra = '') => `${PY('route_engine.py')} --role ${role} --task-route ${ROUTE}${ROUTE_FLAGS}${extra}`
+const routeCmd = (role, extra = '', job = MAIN) => `${PY('route_engine.py')} --role ${role} --task-route ${job.route}${job.flags}${extra}`
 
 // implModels ['auto'] lets the router derive the implementer; otherwise it lists every model that wrote code,
 // so review picks a model that is none of them and at least as capable as the strongest.
@@ -249,8 +277,8 @@ async function routeAll(phaseName, implModels = ['auto']) {
 }
 
 // One role, never on the excluded engines (each already hit its limit).
-async function routeRole(role, exclude, phaseName, extra = '') {
-  const r = await bash(routeCmd(role, `${exclude.map(e => ` --exclude-engine ${q(e)}`).join('')}${extra}`), `route:${role}`, phaseName)
+async function routeRole(role, exclude, phaseName, extra = '', job = MAIN) {
+  const r = await bash(routeCmd(role, `${exclude.map(e => ` --exclude-engine ${q(e)}`).join('')}${extra}`, job), `route:${role}`, phaseName)
   if (r.exit_code !== 0) throw new Error(`routing failed (exit ${r.exit_code}): ${r.stderr.slice(-500)}`)
   return parseJson(r.stdout, `route:${role}`)
 }
@@ -263,6 +291,7 @@ log(`implementation → ${impl.engine} ${impl.model} ${impl.effort}: ${impl.reas
 const fallbackEvents = []
 const rerouteEvents = []
 const handoffs = []
+const taskResults = []  // split plans: one {id, tier, engine, model, tests} per finished task
 let requiresHumanReview = Boolean(impl.requires_human_review)
 
 // Stop the workflow for a human.
@@ -273,6 +302,7 @@ function stop(summary, filesChanged = []) {
     review_engine: 'none', review_findings: [], files_changed: filesChanged, tests: { skipped: true },
     docs: { engine: 'none', changed: false, files: [] },
     fallback_events: fallbackEvents, reroute_events: rerouteEvents, requires_human_review: true, summary, handoffs,
+    tasks: taskResults,
   }
 }
 const noEngine = (filesChanged = []) =>
@@ -305,12 +335,13 @@ const NAMES = { codex: 'Codex', openrouter: 'OpenRouter' }
 const pausedSummary = s =>
   `OpenRouter paused over its ${s.window ? `${s.window} ` : ''}budget: run openrouter_run.py --resume ${s.run_id} or --stop ${s.run_id}.`
 
-// o: {brief, handoff, completed, remaining, query, files, exclude, implModels, limited, styleSkipped, eventPhase}
+// o: {job, brief, briefFile, handoff, completed, remaining, query, files, exclude, implModels, limited, styleSkipped, eventPhase}
 async function runStep(role, phaseName, o = {}) {
+  const job = o.job || MAIN
   const dir = `${RUN}/step-input`
   const lines = [`mkdir -p ${q(dir)}`]
-  let flags = ''
-  const texts = { brief: o.handoff ? undefined : o.brief, completed: o.completed, remaining: o.remaining, query: o.query }
+  let flags = o.briefFile && !o.handoff ? ` --brief @${q(o.briefFile)}` : ''
+  const texts = { brief: o.handoff || o.briefFile ? undefined : o.brief, completed: o.completed, remaining: o.remaining, query: o.query }
   for (const [key, text] of Object.entries(texts)) {
     if (text === undefined || text === null) continue
     const file = `${dir}/${role}-${key}.txt`
@@ -324,7 +355,7 @@ async function runStep(role, phaseName, o = {}) {
   if (o.limited) flags += ` --limited-engine ${q(o.limited)}`
   if (o.styleSkipped) flags += ' --style-skipped'
   if (role === 'implementation') flags += ' --no-tests'  // the workflow runs its own test-and-fix ladder
-  lines.push(`${PY('orchestrate.py')} step --role ${role} --task-route ${ROUTE}${ROUTE_FLAGS}${flags}`)
+  lines.push(`${PY('orchestrate.py')} step --role ${role} --task-route ${job.route}${job.flags}${flags}`)
   const r = await bash(script(lines), `step:${role}`, phaseName, 600000)
   if (r.exit_code !== 0) {
     const error = `orchestrate.py step exited ${r.exit_code}: ${r.stderr.slice(-500)}`
@@ -353,7 +384,7 @@ function asRun(s) {
     files_changed: files, completed_work: '', remaining_work: TASK }
 }
 
-async function writeHandoff(source, target, completed, remaining, files, phaseName, testOutput = '') {
+async function writeHandoff(source, target, completed, remaining, files, phaseName, testOutput = '', job = MAIN) {
   const maxFiles = (CONFIG.codex || {}).max_files_per_fallback || 5
   const fileArgs = files.slice(0, target === 'claude' ? files.length : maxFiles).map(f => ` --relevant-file ${q(f)}`).join('')
   const r = await bash(
@@ -363,7 +394,7 @@ async function writeHandoff(source, target, completed, remaining, files, phaseNa
       heredoc(`${RUN}/completed.txt`, completed),
       heredoc(`${RUN}/remaining.txt`, remaining),
       heredoc(`${RUN}/test-output.txt`, testOutput),
-      `${PY('write_handoff.py')} --task-id ${q(TASK_ID)} --objective @${q(`${RUN}/task.txt`)} --task-route ${ROUTE}` +
+      `${PY('write_handoff.py')} --task-id ${q(job.taskId)} --objective @${q(job.brief || `${RUN}/task.txt`)} --task-route ${job.route}` +
         ` --source-engine ${q(source)} --target-engine ${target}` +
         ` --completed-work @${q(`${RUN}/completed.txt`)} --remaining-work @${q(`${RUN}/remaining.txt`)}` +
         ` --test-output @${q(`${RUN}/test-output.txt`)}${fileArgs}`,
@@ -380,10 +411,27 @@ let scoutFiles = []
 let context = ''
 let planned = false
 let researched = false
+let SPLIT = null  // orchestrate.py plan's result when the architect's task list splits
 
-// Architect plan for complex and harder work; appends to `context`, runs at most once.
+// Store the architect's reply (in `file`, written by `lines`) as a task list; anything but a split keeps one implementation.
+async function splitPlan(file, lines = []) {
+  const r = await bash(script([
+    `mkdir -p ${q(RUN)}`, ...lines, heredoc(`${RUN}/objective.txt`, `${TASK}${context}`),
+    `${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --task-route ${ROUTE} --plan @${q(file)} --objective @${q(`${RUN}/objective.txt`)}`,
+  ]), 'plan:split', 'Plan')
+  if (r.exit_code !== 0) { log(`no split: orchestrate.py plan exited ${r.exit_code}`); return }
+  const out = parseJson(r.stdout, 'plan:split')
+  if (out.status !== 'split') { log(`no split: ${out.reason}`); return }
+  SPLIT = out
+  log(`split: ${out.tasks.map(t => `${t.id} ${t.tier}`).join(', ')}${out.notes.length ? ` (${out.notes.join('; ')})` : ''}`)
+}
+const claudeSplit = p => Array.isArray(p.tasks) && p.tasks.length > 1
+  ? splitPlan(`${RUN}/architect.json`, [heredoc(`${RUN}/architect.json`, JSON.stringify({ tasks: p.tasks }))]) : null
+
+// Architect plan for complex and harder work; appends to `context`, runs at most once. With `split` (the first
+// plan only, never one made mid-implementation) a task list in the reply may split the work.
 // Returns a stop result when a human must act first, otherwise null.
-async function plan() {
+async function plan(split = false) {
   if (!PLANNED.includes(ROUTE)) return null
   const ar = routing.ARCHITECTURE
   // Headless supercritical outside auto mode: nobody chose the effort, so no top-model call.
@@ -405,14 +453,18 @@ async function plan() {
       if (p.research_query && !researched) await researchPass(p.research_query)
       context += `\n\nArchitect plan:\n${p.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nRisks: ${p.risks.join('; ')}\nTest strategy: ${p.test_strategy}`
       if (p.rollback) context += `\nRollback: ${p.rollback}`
+      if (split) await claudeSplit(p)
     }
   } else if (ar.engine !== 'none') {
     const s = await runStep('architecture', 'Plan', { brief: prompt })
     if (s.status === 'paused') return stop(pausedSummary(s))
-    if (s.status === 'done') context += `\n\nArchitect plan (${s.model}):\n${s.answer}`
-    else if (s.status === 'agent') {
+    if (s.status === 'done') {
+      context += `\n\nArchitect plan (${s.model}):\n${s.answer}`
+      if (split) await splitPlan(`${s.log_dir}/answer.md`)
+    } else if (s.status === 'agent') {
       const p = await agent(prompt, { agentType: `${PLUGIN}:architect`, label: 'plan', phase: 'Plan', schema: PLAN_SCHEMA, model: s.model, effort: s.effort })
       if (p) context += `\n\nArchitect plan:\n${p.steps.map((x, i) => `${i + 1}. ${x}`).join('\n')}\nRisks: ${p.risks.join('; ')}\nTest strategy: ${p.test_strategy}`
+      if (p && split) await claudeSplit(p)
     } else log(`plan ${s.status} (${s.engine}): continuing without a plan`)
   } else {
     log(`plan skipped: ${ar.reason}`)
@@ -492,12 +544,14 @@ if (impl.engine === 'none') return noEngine()
 if (ROUTE !== 'trivial' && !ARGS.handoff && classification.needs_research === true) {
   await researchPass(typeof classification.research_query === 'string' ? classification.research_query.trim() : '')
 }
-const planStop = await plan()
+const planStop = await plan(true)
 if (planStop) return planStop
 
-async function runClaude(tier, handoffPath) {
+async function runClaude(tier, handoffPath, prompt = null) {
   let brief
-  if (handoffPath) {
+  if (prompt) {
+    brief = prompt  // a split task: the runner's prompt points at its copy of the task brief (or a handoff)
+  } else if (handoffPath) {
     brief = `Read the orchestration handoff at ${handoffPath}. Complete only its "Remaining work". ` +
       `Do not redo anything listed under "Do not redo". Follow its constraints and output contract.`
   } else {
@@ -516,73 +570,9 @@ async function runClaude(tier, handoffPath) {
 }
 
 // ---------------------------------------------------------------------------
-// Implementation with fallback across engines, at most one attempt per engine.
-const tried = new Set()
-let engine = impl.engine
-let tier = { model: impl.model, effort: impl.effort }
-let handoffPath = ARGS.handoff && /^[A-Za-z0-9._\/-]+\.md$/.test(ARGS.handoff) ? ARGS.handoff : null
-let result = null
 const enginesUsed = new Set()
 const writers = new Set()  // every model that wrote code; none of them may review it
-
-while (true) {
-  let s, claudeOut = null
-  if (engine === 'claude') {
-    enginesUsed.add(engine)
-    writers.add(tier.model)
-    const out = await runClaude(tier, handoffPath)
-    if (!out.limited && !out.ok && out.reroute) {
-      const index = ROUTES.indexOf(ROUTE) + (out.reroute === 'up' ? 1 : out.reroute === 'down' ? -1 : 99)
-      if (await reroute('implementer', ROUTES[index], out.reroute_reason)) {
-        if (impl.engine === 'none') return noEngine(out.files_changed || [])
-        const before = context
-        const halt = await plan()  // an upgrade into a planned route gets its plan now
-        if (halt) return halt
-        handoffPath = await writeHandoff(engine, impl.engine, out.completed_work || '', `${out.remaining_work || TASK}${context.slice(before.length)}`,
-          out.files_changed && out.files_changed.length ? out.files_changed : scoutFiles, 'Implement')
-        engine = impl.engine
-        tier = { model: impl.model, effort: impl.effort }
-        continue
-      }
-    }
-    if (!out.limited) { result = out; break }
-    // Claude hit its limit: the runner marks it, writes the handoff and runs the rest elsewhere.
-    phase('Fallback')
-    tried.add('claude')
-    claudeOut = out
-    s = await runStep('implementation', 'Fallback', {
-      limited: 'claude', brief: TASK, completed: out.completed_work || '', remaining: out.remaining_work || TASK,
-      exclude: [...tried], files: out.files_changed && out.files_changed.length ? out.files_changed : scoutFiles,
-    })
-  } else {
-    enginesUsed.add(engine)
-    writers.add(tier.model)
-    s = await runStep('implementation', 'Implement', { brief: `${TASK}${context}`, handoff: handoffPath, exclude: [...tried], files: scoutFiles })
-  }
-  for (const e of s.fallback_events || []) { tried.add(e.from); enginesUsed.add(e.from) }
-  if (s.status === 'agent') {  // the runner fell back to Claude with a handoff
-    engine = 'claude'
-    tier = { model: s.model, effort: s.effort }
-    handoffPath = s.handoff || handoffPath
-    continue
-  }
-  if (s.engine !== 'none') {
-    engine = s.engine
-    tier = { model: s.model, effort: s.effort }
-    enginesUsed.add(engine)
-    writers.add(tier.model)
-  }
-  const run = asRun(s)
-  if (run.paused) return stop(run.summary, run.files_changed)
-  result = s.status === 'blocked' && claudeOut ? claudeOut : run
-  if (s.status === 'blocked') requiresHumanReview = true
-  break
-}
-
-// ---------------------------------------------------------------------------
-phase('Test')
 const testCommand = ((CONFIG.commands || {}).test || '').trim()
-let tests = { command: testCommand || null, skipped: true }
 const fixEvents = []
 
 async function runTests(label, phaseName) {
@@ -593,59 +583,177 @@ async function runTests(label, phaseName) {
   return { command: testCommand, skipped: false, exit_code: t.exit_code, passed: t.exit_code === 0, output_tail: t.stdout.slice(-2000) }
 }
 
-// Escalation after a failed fix pass: another engine at this route, else the architecture model
-// when it differs from the implementer. Supercritical's architecture model is the top model, which never implements.
-async function escalation() {
+// Escalation after a failed fix pass: another engine at the job's route, else (unsplit work only) the architecture
+// model when it differs from the implementer. Supercritical's architecture model is the top model, which never implements.
+async function escalation(job, engine, tier) {
   const limited = fallbackEvents.map(e => e.from)
-  const other = await routeRole('implementation', [engine, ...limited], 'Fix')
+  const other = await routeRole('implementation', [engine, ...limited], 'Fix', '', job)
   if (other.engine !== 'none') return { engine: other.engine, tier: { model: other.model, effort: other.effort }, why: 'escalation to another engine' }
   const top = routing.ARCHITECTURE
-  if (ROUTE !== 'supercritical' && top.engine !== 'none' && top.effort && top.model !== tier.model && !limited.includes(top.engine)) {
+  if (job === MAIN && ROUTE !== 'supercritical' && top.engine !== 'none' && top.effort && top.model !== tier.model && !limited.includes(top.engine)) {
     return { engine: top.engine, tier: { model: top.model, effort: top.effort }, why: 'escalation to the architecture model' }
   }
   return null
 }
 
-if (testCommand && result.ok !== false) {
-  tests = await runTests('test', 'Test')
-  // Quality ladder, bounded: one fix pass on the same engine, then one escalation.
-  for (const pass of ['fix', 'escalation']) {
-    if (tests.passed) break
-    const a = pass === 'fix' ? { engine, tier, why: 'fix pass on the same engine' } : await escalation()
-    if (!a) break
-    phase('Fix')
-    log(`tests failed (exit ${tests.exit_code}): ${a.why} (${a.engine} ${a.tier.model})`)
-    const hp = await writeHandoff(engine, a.engine, 'The implementation is in the current diff; the project tests fail.',
-      'Make the failing tests pass with the smallest change. Do not rewrite or broaden the implementation.',
-      result.files_changed && result.files_changed.length ? result.files_changed : scoutFiles, 'Fix', tests.output_tail)
-    let out, model = a.tier.model
-    if (a.engine === 'claude') {
-      out = await runClaude(a.tier, hp)
-      if (out.limited) {
-        await bash(`${PY('engine_state.py')} mark-limit --engine claude --message ${q(`claude usage limit during ${TASK_ID}`)}`, 'mark-limit:claude', 'Fix')
-        fallbackEvents.push({ phase: 'fix', from: 'claude', to: null, reason: 'claude usage limit during fix' })
+// One implementation with fallback across engines (at most one attempt per engine), then the tests and the bounded
+// fix ladder. `first` ({engine, tier, handoff}) starts unsplit work on the routed engine; a split task (`first` null)
+// starts with the runner, which routes it at the task's tier. A task never reroutes: a reroute request, a block,
+// a pause, a failure or red tests stop the run. Returns {result, tests, engine, tier, models} or {stopped}.
+async function implement(job, first) {
+  const task = job !== MAIN
+  const halt = (why, files = []) => ({ stopped: stop(task ? taskStopSummary(job, why) : why, files) })
+  const tried = new Set()
+  const own = new Set()  // the models that wrote this job's code
+  const wrote = m => { if (m) { writers.add(m); own.add(m) } }
+  let engine = first ? first.engine : 'runner'
+  let tier = first ? first.tier : null
+  let handoffPath = first ? first.handoff : null
+  let prompt = null
+  let result = null
+  while (true) {
+    let s, claudeOut = null
+    if (engine === 'claude') {
+      enginesUsed.add(engine)
+      wrote(tier.model)
+      const out = await runClaude(tier, handoffPath, prompt)
+      if (!out.limited && !out.ok && out.reroute) {
+        if (task) return halt(`the implementer asked to reroute ${out.reroute} (${out.reroute_reason || 'no reason'})`, out.files_changed || [])
+        const index = ROUTES.indexOf(ROUTE) + (out.reroute === 'up' ? 1 : out.reroute === 'down' ? -1 : 99)
+        if (await reroute('implementer', ROUTES[index], out.reroute_reason)) {
+          if (impl.engine === 'none') return { stopped: noEngine(out.files_changed || []) }
+          const before = context
+          const planHalt = await plan()  // an upgrade into a planned route gets its plan now (never split)
+          if (planHalt) return { stopped: planHalt }
+          handoffPath = await writeHandoff(engine, impl.engine, out.completed_work || '', `${out.remaining_work || TASK}${context.slice(before.length)}`,
+            out.files_changed && out.files_changed.length ? out.files_changed : scoutFiles, 'Implement')
+          engine = impl.engine
+          tier = { model: impl.model, effort: impl.effort }
+          continue
+        }
       }
+      if (!out.limited) { result = out; break }
+      // Claude hit its limit: the runner marks it, writes the handoff and runs the rest elsewhere.
+      phase('Fallback')
+      tried.add('claude')
+      claudeOut = out
+      s = await runStep('implementation', 'Fallback', {
+        job, limited: 'claude', ...(task ? { briefFile: job.brief } : { brief: TASK }), completed: out.completed_work || '',
+        remaining: out.remaining_work || (task ? `the task in ${job.brief}` : TASK),
+        exclude: [...tried], files: out.files_changed && out.files_changed.length ? out.files_changed : (task ? [] : scoutFiles),
+      })
     } else {
-      // Pinned to the chosen engine: a limit here stops the ladder instead of moving on.
-      const st = await runStep('implementation', 'Fix', { handoff: hp, exclude: ENGINES.filter(e => e !== a.engine), eventPhase: 'fix' })
-      out = asRun(st)
-      model = st.model || model
+      if (engine !== 'runner') { enginesUsed.add(engine); wrote(tier.model) }
+      s = await runStep('implementation', 'Implement', task
+        ? { job, briefFile: job.brief, handoff: handoffPath, exclude: [...tried] }
+        : { brief: `${TASK}${context}`, handoff: handoffPath, exclude: [...tried], files: scoutFiles })
     }
-    enginesUsed.add(a.engine)
-    writers.add(model)
-    if (out.paused) return stop(out.summary, result.files_changed || [])
-    if (out.limited) break
-    fixEvents.push({ engine: a.engine, model, why: a.why })
-    result.files_changed = [...new Set([...(result.files_changed || []), ...(out.files_changed || [])])]
-    tests = await runTests(`test:after-${a.engine}`, 'Fix')
+    for (const e of s.fallback_events || []) { tried.add(e.from); enginesUsed.add(e.from); wrote(e.model) }
+    if (s.status === 'agent') {  // a Claude route, or the runner fell back to Claude with a handoff
+      engine = 'claude'
+      tier = { model: s.model, effort: s.effort }
+      handoffPath = s.handoff || handoffPath
+      if (task) prompt = s.prompt
+      continue
+    }
+    if (s.engine !== 'none') {
+      engine = s.engine
+      tier = { model: s.model, effort: s.effort }
+      enginesUsed.add(engine)
+      wrote(tier.model)
+    }
+    const run = asRun(s)
+    if (run.paused || (task && s.status !== 'done')) return halt(run.summary, run.files_changed)
+    result = s.status === 'blocked' && claudeOut ? claudeOut : run
+    if (s.status === 'blocked') requiresHumanReview = true
+    break
   }
-  if (!tests.passed) requiresHumanReview = true
+  if (task && !result.ok) return halt(result.summary || 'the implementer did not finish', result.files_changed || [])
+
+  phase('Test')
+  let tests = { command: testCommand || null, skipped: true }
+  if (testCommand && result.ok !== false) {
+    tests = await runTests('test', 'Test')
+    // Quality ladder, bounded: one fix pass on the same engine, then one escalation.
+    for (const pass of ['fix', 'escalation']) {
+      if (tests.passed) break
+      const a = pass === 'fix' ? { engine, tier, why: 'fix pass on the same engine' } : await escalation(job, engine, tier)
+      if (!a) break
+      phase('Fix')
+      log(`tests failed (exit ${tests.exit_code}): ${a.why} (${a.engine} ${a.tier.model})`)
+      const hp = await writeHandoff(engine, a.engine, 'The implementation is in the current diff; the project tests fail.',
+        'Make the failing tests pass with the smallest change. Do not rewrite or broaden the implementation.',
+        result.files_changed && result.files_changed.length ? result.files_changed : scoutFiles, 'Fix', tests.output_tail, job)
+      let out, model = a.tier.model
+      if (a.engine === 'claude') {
+        out = await runClaude(a.tier, hp)
+        if (out.limited) {
+          await bash(`${PY('engine_state.py')} mark-limit --engine claude --message ${q(`claude usage limit during ${job.taskId}`)}`, 'mark-limit:claude', 'Fix')
+          fallbackEvents.push({ phase: 'fix', from: 'claude', to: null, reason: 'claude usage limit during fix' })
+        }
+      } else {
+        // Pinned to the chosen engine: a limit here stops the ladder instead of moving on.
+        const st = await runStep('implementation', 'Fix', { job, handoff: hp, exclude: ENGINES.filter(e => e !== a.engine), eventPhase: 'fix' })
+        out = asRun(st)
+        model = st.model || model
+      }
+      enginesUsed.add(a.engine)
+      wrote(model)
+      if (out.paused) return halt(out.summary, result.files_changed || [])
+      if (out.limited) break
+      fixEvents.push({ engine: a.engine, model, why: a.why })
+      result.files_changed = [...new Set([...(result.files_changed || []), ...(out.files_changed || [])])]
+      tests = await runTests(`test:after-${a.engine}`, 'Fix')
+    }
+    if (!tests.passed) {
+      if (task) return halt(`tests still fail after the fix ladder (exit ${tests.exit_code})`, result.files_changed || [])
+      requiresHumanReview = true
+    }
+  }
+  return { result, tests, engine, tier, models: [...own] }
+}
+
+function taskStopSummary(job, why) {
+  const done = taskResults.map(t => t.id).join(', ') || 'none'
+  return `Split plan stopped at task ${job.id} (still pending): ${why}. Tasks done: ${done}; their edits stay in the tree. ` +
+    `Next task: orchestrate.py plan --task-id ${TASK_ID} --next.`
+}
+
+let engine = impl.engine
+let tier = { model: impl.model, effort: impl.effort }
+let result = null
+let tests = null
+if (SPLIT) {
+  // One task after another in dependency order, each routed at its own tier; one review at ROUTE afterwards.
+  const files = new Set()
+  let next = SPLIT.next
+  while (next) {
+    const job = taskJob(next)
+    log(`task ${next.id} (${next.tier}) starts`)
+    const r = await implement(job, null)
+    if (r.stopped) return r.stopped
+    ;({ result, tests, engine, tier } = r)
+    for (const f of result.files_changed || []) files.add(f)
+    taskResults.push({ id: next.id, tier: next.tier, engine, model: tier.model, tests: tests.skipped ? 'skipped' : 'passed' })
+    log(`task ${next.id} done on ${engine} ${tier.model}`)
+    const n = await bash(`${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --next --done ${q(next.id)}` +
+      r.models.map(m => ` --model ${q(m)}`).join(''), 'plan:next', 'Implement')
+    const out = n.exit_code === 0 ? parseJson(n.stdout, 'plan:next') : { status: 'failed', reason: n.stderr.slice(-300) }
+    if (out.status === 'failed') return stop(`Split plan: recording ${next.id} failed (${out.reason}).`, [...files])
+    next = out.status === 'next' ? out.task : null
+  }
+  result = { ...result, files_changed: [...files], summary: `Tasks ${taskResults.map(t => t.id).join(', ')} done; last: ${result.summary || ''}` }
+} else {
+  const handoff = ARGS.handoff && /^[A-Za-z0-9._\/-]+\.md$/.test(ARGS.handoff) ? ARGS.handoff : null
+  const r = await implement(MAIN, { engine, tier, handoff })
+  if (r.stopped) return r.stopped
+  ;({ result, tests, engine, tier } = r)
 }
 
 // ---------------------------------------------------------------------------
 phase('Review')
 // The first routing assumed the routed implementer; re-route once the actual writers differ or an engine hit its limit.
-if (ROUTE !== 'trivial' && (fallbackEvents.length || writers.size > 1 || tier.model !== routing.IMPLEMENTATION.model)) {
+if (ROUTE !== 'trivial' && (taskResults.length || fallbackEvents.length || writers.size > 1 || tier.model !== routing.IMPLEMENTATION.model)) {
   routing = await routeAll('Review', [...writers])
 }
 let review = routing.REVIEW
@@ -809,4 +917,5 @@ return {
   summary: result.summary,
   remaining_work: result.remaining_work || '',
   handoffs,
+  tasks: taskResults,
 }
