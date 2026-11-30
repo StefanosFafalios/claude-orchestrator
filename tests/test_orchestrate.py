@@ -103,7 +103,7 @@ def test_codex_limit_marks_it_and_hands_to_claude(repo, write_config, monkeypatc
     monkeypatch.setenv("FAKE_CODEX", "limit")
     out = step(repo, "--no-tests")
     assert out["status"] == "agent" and out["engine"] == "claude"
-    assert out["fallback_events"] == [{"from": "codex", "to": "claude", "reason": "codex usage limit"}]
+    assert out["fallback_events"] == [{"from": "codex", "to": "claude", "reason": "codex usage limit", "model": "gpt-6.1-terra"}]
     assert load_state()["codex"]["status"] == "limited" and out["handoff"] in out["prompt"]
 
 

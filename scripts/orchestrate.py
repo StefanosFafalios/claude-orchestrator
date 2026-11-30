@@ -292,7 +292,8 @@ def _fix_pass(args: argparse.Namespace, config: dict, routed: dict, result: dict
         result["files_changed"] = changed_files(before, snapshot(project_dir()))
         if code in (42, 44):
             reason = _limit(routed["engine"], code, fix_dir, args.task_id)
-            result["fallback_events"].append({"from": routed["engine"], "to": None, "reason": f"{reason} during fix"})
+            result["fallback_events"].append({"from": routed["engine"], "to": None, "reason": f"{reason} during fix",
+                                               "model": routed["model"]})
         elif code == 43:
             return dict(result, tests=tests, **_paused(fix_dir))
         else:
@@ -376,7 +377,8 @@ def step(args: argparse.Namespace) -> dict:
                                    log_dir, env, argv)
         result["files_changed"] = changed_files(before, snapshot(root))
         if code in (42, 44):
-            events.append({"from": engine, "to": None, "reason": _limit(engine, code, log_dir, args.task_id)})
+            events.append({"from": engine, "to": None, "reason": _limit(engine, code, log_dir, args.task_id),
+                           "model": routed["model"]})
             tried.append(engine)
             if args.role == "implementation":
                 name = "Codex" if engine == "codex" else "OpenRouter"
@@ -540,6 +542,27 @@ def plan_create(args: argparse.Namespace) -> dict:
     return {"status": "split", "plan": str(path), "tasks": listed, "notes": notes, "next": _next_task(plan)}
 
 
+def plan_next(args: argparse.Namespace) -> dict:
+    """Mark ``--done`` (idempotent; new models are added) and return the next task, or ``complete``."""
+    path = plan_root(args.task_id) / "plan.json"
+    if not path.exists():
+        return {"status": "failed", "reason": f"no plan for {args.task_id}"}
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    if args.done:
+        task = next((t for t in plan["tasks"] if t["id"] == args.done), None)
+        if task is None:
+            return {"status": "failed", "reason": f"no task {args.done[:20]!r} in the plan"}
+        task["status"] = "done"
+        task["models"] += [m for m in dict.fromkeys(args.model or ()) if m not in task["models"]]
+        _save_plan(path, plan)
+    done = [t["id"] for t in plan["tasks"] if t["status"] == "done"]
+    task = _next_task(plan)
+    if task:
+        return {"status": "next", "task": task, "done": done}
+    models = list(dict.fromkeys(m for t in plan["tasks"] for m in t["models"]))
+    return {"status": "complete", "implementation_models": models, "done": done}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -567,7 +590,11 @@ def build_parser() -> argparse.ArgumentParser:
     pl = sub.add_parser("plan", help="store an architect task list, or walk it")
     pl.add_argument("--task-id", required=True)
     pl.add_argument("--task-route", choices=ROUTES)
-    pl.add_argument("--plan", help="the architect's reply; @file reads a file")
+    walk = pl.add_mutually_exclusive_group()
+    walk.add_argument("--plan", help="the architect's reply; @file reads a file")
+    walk.add_argument("--next", action="store_true", help="print the next task (after --done)")
+    pl.add_argument("--done", help="with --next: the task that just finished")
+    pl.add_argument("--model", action="append", help="with --done: every model that wrote its code")
     pl.add_argument("--objective", help="the overall objective; @file reads a file")
     t = sub.add_parser("tests", help="run the configured test command")
     t.add_argument("--task-id", required=True)
@@ -580,8 +607,9 @@ def main(argv: list | None = None) -> int:
     if getattr(args, "limited_engine", None) and not (args.completed and args.remaining):
         print("error: --limited-engine needs --completed and --remaining", file=sys.stderr)
         return 2
-    if args.command == "plan" and not (args.plan and args.task_route):
-        print("error: plan needs --plan and --task-route", file=sys.stderr)
+    if args.command == "plan" and (not (args.next or (args.plan and args.task_route))
+                                   or ((args.done or args.model) and not (args.next and args.done))):
+        print("error: plan needs --plan with --task-route, or --next [--done <id> [--model <m>]]", file=sys.stderr)
         return 2
     parent = getattr(args, "parent_task_id", None)
     if not TASK_ID_RE.match(args.task_id) or (parent and not TASK_ID_RE.match(parent)):
@@ -591,7 +619,7 @@ def main(argv: list | None = None) -> int:
         if args.command == "tests":
             result = {"status": "done", "tests": run_tests(load_config(), step_dir(args.task_id, "tests"))}
         elif args.command == "plan":
-            result = plan_create(args)
+            result = plan_next(args) if args.next else plan_create(args)
         else:
             result = step(args)
     except ConfigError as exc:

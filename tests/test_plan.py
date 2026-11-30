@@ -99,3 +99,43 @@ def test_unfinished_plan_is_not_replaced(repo):
 def test_unreadable_plan_file_does_not_split(repo):
     code, raw = call("plan", "--task-id", "P1", "--task-route", "complex", "--plan", f"@{repo / 'missing.md'}")
     assert code == 0 and json.loads(raw)["status"] == "no_split"
+
+
+def nxt(*extra, task_id="P1"):
+    code, raw = call("plan", "--task-id", task_id, "--next", *extra)
+    assert code == 0, raw
+    return json.loads(raw)
+
+
+def test_next_walks_in_order_and_completes(repo):
+    plan(repo, TWO)
+    assert nxt()["task"]["id"] == "t1"
+    assert nxt("--done", "t1", "--model", "sonnet")["task"]["id"] == "t2"
+    out = nxt("--done", "t2", "--model", "gpt-6.1-terra", "--model", "sonnet")
+    assert out["status"] == "complete" and sorted(out["implementation_models"]) == ["gpt-6.1-terra", "sonnet"]
+
+
+def test_next_is_idempotent(repo):
+    plan(repo, TWO)
+    assert nxt()["task"]["id"] == nxt()["task"]["id"] == "t1"
+    nxt("--done", "t1", "--model", "sonnet")
+    assert nxt("--done", "t1", "--model", "opus")["task"]["id"] == "t2"
+    saved = json.loads((repo / ".claude/orchestrator/runs/P1/plan.json").read_text())
+    assert saved["tasks"][0]["models"] == ["sonnet", "opus"] and saved["tasks"][1]["status"] == "pending"
+
+
+def test_finished_plan_can_be_replaced(repo):
+    plan(repo, TWO)
+    nxt("--done", "t1")
+    nxt("--done", "t2")
+    assert plan(repo, TWO)["status"] == "split"
+
+
+def test_next_without_plan_or_with_unknown_task_fails(repo):
+    assert nxt()["status"] == "failed"
+    plan(repo, TWO)
+    assert nxt("--done", "t7")["status"] == "failed"
+
+
+def test_done_without_next_is_a_usage_error(repo):
+    assert call("plan", "--task-id", "P1", "--done", "t1")[0] == 2
