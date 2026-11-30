@@ -539,7 +539,10 @@ def plan_create(args: argparse.Namespace) -> dict:
     _save_plan(path, plan)
     listed = [dict({"id": t["id"], "tier": t["tier"], "depends_on": t["depends_on"]}, **({"type": t["type"]} if t["type"] else {}))
               for t in tasks]
-    return {"status": "split", "plan": str(path), "tasks": listed, "notes": notes, "next": _next_task(plan)}
+    result = {"status": "split", "plan": str(path), "tasks": listed, "notes": notes, "next": _next_task(plan)}
+    if len(json.dumps(result)) > MAX_STDOUT:  # compact would trim the paths first; the notes are in plan.json
+        result["notes"] = [f"{len(notes)} notes in plan.json"]
+    return result
 
 
 def plan_next(args: argparse.Namespace) -> dict:

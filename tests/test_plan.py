@@ -139,3 +139,12 @@ def test_next_without_plan_or_with_unknown_task_fails(repo):
 
 def test_done_without_next_is_a_usage_error(repo):
     assert call("plan", "--task-id", "P1", "--done", "t1")[0] == 2
+
+
+def test_largest_valid_plan_keeps_tasks_and_a_whole_brief_path(repo, monkeypatch):
+    monkeypatch.setattr(orchestrate, "MAX_STDOUT", 1500)  # stands in for a deeper project path
+    tasks = [{"id": f"t{i}", "goal": "store the password hash in the session module", "tier": "critical", "type": "refactor",
+              "files": ["a.py"], "depends_on": [f"t{j}" for j in range(1, i)], "acceptance": "tests pass"} for i in range(1, 9)]
+    out = plan(repo, {"tasks": tasks}, task_id="a-long-parent-task-id-for-the-scheduler-0123456789")
+    assert out["status"] == "split" and len(out["tasks"]) == 8
+    assert Path(out["next"]["brief"]).exists()
