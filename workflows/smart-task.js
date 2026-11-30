@@ -789,6 +789,7 @@ if (SPLIT) {
     const g = await bash('git -c core.quotepath=off diff --name-only --relative HEAD 2>/dev/null || ' +
       'git -c core.quotepath=off diff --name-only --relative --cached; git -c core.quotepath=off ls-files --others --exclude-standard',
     'files:git', 'Implement')
+    if (g.exit_code !== 0) log(`git could not list the uncommitted changes (exit ${g.exit_code}); files_changed may be incomplete`)
     for (const f of g.stdout.split('\n').map(l => l.trim())) if (f && !f.startsWith('.claude/')) files.add(f)
   }
   if (!result) {

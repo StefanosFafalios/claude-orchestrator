@@ -195,3 +195,15 @@ def test_reviewed_without_next_is_a_usage_error(repo):
 
 def test_task_id_with_a_trailing_newline_is_rejected(repo):
     assert call("plan", "--task-id", "P1\n", "--next")[0] == 2
+
+
+def test_a_plan_finished_before_the_reviewed_mark_counts_as_reviewed(repo):
+    plan(repo, TWO)
+    nxt("--done", "t1")
+    nxt("--done", "t2")
+    path = repo / ".claude/orchestrator/runs/P1/plan.json"
+    saved = json.loads(path.read_text())
+    assert saved["reviewed"] is False  # set when the last task is done
+    del saved["reviewed"]  # a plan written before the mark existed
+    path.write_text(json.dumps(saved))
+    assert nxt()["reviewed"] is True

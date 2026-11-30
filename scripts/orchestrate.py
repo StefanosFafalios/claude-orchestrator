@@ -563,6 +563,8 @@ def plan_next(args: argparse.Namespace) -> dict:
         waiting = [d for d in task["depends_on"] if d not in {t["id"] for t in plan["tasks"] if t["status"] == "done"}]
         if waiting:
             return {"status": "failed", "reason": f"{task['id']} depends on unfinished {', '.join(waiting)}"}
+        if task["status"] != "done" and all(t["status"] == "done" or t is task for t in plan["tasks"]):
+            plan["reviewed"] = False  # the last task: the plan now waits for its review
         task["status"] = "done"
         task["models"] += [m for m in dict.fromkeys(redact(m) for m in args.model or ()) if m not in task["models"]]
         _save_plan(path, plan)
@@ -583,7 +585,7 @@ def plan_next(args: argparse.Namespace) -> dict:
     # A task the keyword floor raised above the overall tier makes the whole change that tier for review.
     top = max((t["tier"] for t in plan["tasks"]), key=ROUTES.index)
     return {"status": "complete", "implementation_models": models, "done": done, "top_tier": top,
-            "route": plan["route"], "reviewed": bool(plan.get("reviewed"))}
+            "route": plan["route"], "reviewed": plan.get("reviewed", True)}  # no key: finished before the mark existed
 
 
 def build_parser() -> argparse.ArgumentParser:
