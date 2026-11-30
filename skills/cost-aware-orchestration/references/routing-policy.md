@@ -148,6 +148,18 @@ failed fix), opus / high for complex and critical, the top model / medium for su
 Claude constrained and another engine usable: that engine.
 Claude near limit and the others limited: Claude sonnet / high instead of opus, with human review.
 
+## Split plans
+
+An architect reply with more than one task (`tasks`, see `agents/architect.md`) goes through
+`orchestrate.py plan`, which validates it (at most 8 tasks, ids `t1`..., dependencies on earlier
+tasks only, relative file paths), caps each tier at the overall tier (supercritical: `critical`)
+and raises it to the keyword floor of its goal and files (the floor wins over the cap). Anything
+invalid, or a single task: no split. Tasks run one after another as `<id>.<tid>` with
+`--parent-task-id <id>` (OpenRouter approvals and supercritical effort carry over), each at its own
+tier; a task that stays red, fails, blocks or pauses stops the run for the owner. One review and
+one style review at the overall tier check the whole change, by a reviewer at least as capable as
+every model that wrote code. A whole-task re-tier still never goes down from critical.
+
 ## Fallback
 
 1. The wrappers exit 42 only on usage-limit messages. Authentication, permission,

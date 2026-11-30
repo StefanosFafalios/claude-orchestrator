@@ -50,6 +50,10 @@ in-process, implementation followed by the tests and one fix pass), or returns t
 output stays in `.claude/orchestrator/runs/<task-id>/<NN>-<role>/` and stdout is one JSON object of at most
 2,000 characters. `workflows/smart-task.js` calls it for every non-Claude step. `files_changed` comes from
 content hashes taken before and after the step, so a dirty tree before the step never counts.
+`orchestrate.py plan` stores an architect task list (`--plan`: validated, tiers capped at the overall
+tier and raised to the keyword floor, one brief per task under `runs/<task-id>/tasks/`) and walks it
+(`--next --done <tid> --model <m>`); the caller runs each task with `step --task-id <task-id>.<tid>
+--parent-task-id <task-id>` and reviews once at the overall tier. `smart-task.js` does this for its own plans.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run

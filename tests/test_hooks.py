@@ -298,6 +298,10 @@ def test_openrouter_shown_when_enabled(project, write_config, monkeypatch):
     assert "openrouter=healthy(100%)" in text
 
 
+
+def test_hook_names_the_plan_runner(project):
+    assert "architect task lists: orchestrate.py plan" in context(project)
+
 def test_openrouter_without_budget_gets_a_notice(project, write_config, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
     write_config({"engines": {"openrouter": True}})

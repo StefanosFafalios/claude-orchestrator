@@ -13,6 +13,9 @@ and quota deliberately:
 - **One call per step**: `scripts/orchestrate.py step` routes a step, runs it on Codex or
   OpenRouter (falling back on a limit), keeps the full output on disk and returns about ten
   lines of JSON; Claude steps come back as the agent call to launch.
+- **Split plans**: when the architect splits work into tasks, `orchestrate.py plan` checks the
+  list and stores it; each task runs at its own tier (down to standard), one after another, and
+  one review at the overall tier checks the whole change.
 - **Three engines**: Claude, plus optional Codex (your local Codex CLI) and optional
   OpenRouter (pay-per-token, under a yearly allowance you choose; off by default).
 - **Quota fallback**: when an engine is near or at its limit, the remaining work goes

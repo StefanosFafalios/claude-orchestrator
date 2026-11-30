@@ -222,13 +222,13 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
     if "research" in config["routing"]:
         extra = (" Codex: CODEX_SEARCH=1, read-only." if any("research=Codex" in row for row in shown) else "") + (
             " OpenRouter: research_run.py --query-file <f> --model <m>." if any(re.search(r"research=[^;]*OpenRouter", row) for row in shown) else "")
-        lines.append("Needs outside facts (non-trivial): researcher agent per research= first; generic query (no code/paths/names)." + extra)
+        lines.append("Outside facts (non-trivial): researcher agent per research= first; generic query (no code/paths/names)." + extra)
     if type_lines:
         lines.append("Types (only if clearly one): frontend, debug, refactor, tests, docs: state route=<tier>/<type>, use its <tier>/<type> line.")
         lines.extend(type_lines)
-    lines.append("Tier change mid-task: switch rows, hand over via handoff; never downgrade critical. Multi-task plans: one --task-id per task.")
+    lines.append("Re-tier: switch rows via handoff, never down from critical. One --task-id per plan task; architect task lists: orchestrate.py plan.")
     lines.append("Never hand a step to a running agent on another model. Agent refused: apply its fix; \"no verdict\": re-issue unchanged.")
-    lines.append("Visibility: one line per step on what starts and why. Steps: Bash run_in_background, await notice, don't read output early. Relay approach and key decisions in <=3 bullets.")
+    lines.append("Visibility: one line per step (what starts, why). Steps: Bash run_in_background, await notice, don't read output early. Relay approach and key decisions in <=3 bullets.")
     return "\n".join(lines)
 
 

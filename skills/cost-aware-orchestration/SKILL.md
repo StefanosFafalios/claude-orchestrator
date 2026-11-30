@@ -73,6 +73,16 @@ Workflow:
    the task into sub-tasks (each at most `critical`) and reviews; it never implements. Its
    effort is `medium` unless the user names one; record that override with
    `engine_state.py set-effort --task-id <id> --effort <e>`.
+   Split plans: save the architect's reply to a file and run `orchestrate.py plan --task-id <id>
+   --task-route <route> --plan @<reply> --objective @<brief>`. `no_split`: one implementer as usual.
+   `split`: per task (`next`), one line to the user (task, tier, engine, outcome), then
+   `step --role implementation --task-route <tier> --task-id <sub_task_id> --parent-task-id <id>
+   [--task-type <type>] --brief @<brief>`, after a Claude task `tests --task-id <sub_task_id>` with
+   step 11's one fix pass, then `plan --task-id <id> --next --done <tid> --model <m>...` (the result's
+   `model` plus each fallback event's `model`; the agent's model for Claude). Red tests, `failed`,
+   `blocked` or `paused`: stop and ask (the task stays pending). `complete`: review and style once
+   at the overall route with one `--implementation-model` per `implementation_models`, fixes at
+   the overall tier, docs last. Only split tasks may sit below the overall tier.
 9. When executing a written plan, including Superpowers `executing-plans` or
    `subagent-driven-development`, treat each plan task as its own task: classify and
    run its steps with `orchestrate.py step --task-id <plan-task-id>`: the `implementer` agent or
