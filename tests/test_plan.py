@@ -1,0 +1,101 @@
+"""orchestrate.py plan: an architect task list becomes a stored plan with one brief per task."""
+
+import contextlib
+import io
+import json
+from pathlib import Path
+
+import orchestrate
+import pytest
+from classify_task import classify
+
+TWO = {"tasks": [
+    {"id": "t1", "goal": "rename the helper", "tier": "standard", "files": ["a.py"], "depends_on": [], "acceptance": "tests pass"},
+    {"id": "t2", "goal": "rework the scheduler", "tier": "complex", "files": ["b.py"], "depends_on": ["t1"], "acceptance": "tests pass"}]}
+
+
+def call(*argv):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = orchestrate.main(list(argv))
+    return code, buf.getvalue()
+
+
+def plan(repo, body, *extra, route="complex", task_id="P1"):
+    f = repo / "arch.md"
+    f.write_text(body if isinstance(body, str) else json.dumps(body))
+    code, raw = call("plan", "--task-id", task_id, "--task-route", route, "--plan", f"@{f}", *extra)
+    assert code == 0, raw
+    return json.loads(raw)
+
+
+def test_split_writes_plan_and_briefs(repo):
+    obj = repo / "obj.md"
+    obj.write_text("build the scheduler")
+    out = plan(repo, TWO, "--objective", f"@{obj}")
+    assert out["status"] == "split" and [t["id"] for t in out["tasks"]] == ["t1", "t2"]
+    assert out["next"]["sub_task_id"] == "P1.t1" and out["next"]["tier"] == "standard"
+    brief = Path(out["next"]["brief"]).read_text()
+    assert "build the scheduler" in brief and "rename the helper" in brief and "rework the scheduler" in brief
+    saved = json.loads(Path(out["plan"]).read_text())
+    assert [t["status"] for t in saved["tasks"]] == ["pending", "pending"]
+
+
+def test_tasks_json_inside_prose_last_one_wins(repo):
+    text = 'Example: {"tasks": [{"id": "t9", "goal": "x", "tier": "standard"}]}\nReal:\n```json\n' + json.dumps(TWO) + "\n```"
+    assert [t["id"] for t in plan(repo, text)["tasks"]] == ["t1", "t2"]
+
+
+@pytest.mark.parametrize("body, reason", [
+    ("plain text plan", "no task list"),
+    ({"tasks": [TWO["tasks"][0]]}, "one task"),
+    ({"tasks": [dict(TWO["tasks"][0], depends_on=["t1"]), TWO["tasks"][1]]}, "depends_on"),
+    ({"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], depends_on=["t3"])]}, "depends_on"),
+    ({"tasks": [dict(TWO["tasks"][0], files=["../x.py"]), TWO["tasks"][1]]}, "file"),
+    ({"tasks": [dict(TWO["tasks"][0], files=["/etc/passwd"]), TWO["tasks"][1]]}, "file"),
+    ({"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], id="t1")]}, "id"),
+    ({"tasks": [dict(TWO["tasks"][0], tier="trivial"), TWO["tasks"][1]]}, "tier"),
+    ({"tasks": [dict(TWO["tasks"][0], id=f"t{i}") for i in range(9)]}, "at most 8"),
+])
+def test_invalid_lists_do_not_split(repo, body, reason):
+    out = plan(repo, body)
+    assert out["status"] == "no_split" and reason in out["reason"]
+
+
+def test_standard_route_never_splits(repo):
+    assert plan(repo, TWO, route="standard")["status"] == "no_split"
+
+
+def test_tier_above_overall_is_capped(repo):
+    body = {"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], tier="critical")]}
+    out = plan(repo, body)
+    assert out["tasks"][1]["tier"] == "complex" and "t2: critical capped at complex" in out["notes"]
+
+
+def test_supercritical_caps_at_critical(repo):
+    body = {"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], tier="supercritical")]}
+    assert plan(repo, body, route="supercritical")["status"] == "no_split"  # not an allowed task tier
+    body = {"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], tier="critical")]}
+    assert plan(repo, body, route="supercritical")["tasks"][1]["tier"] == "critical"
+
+
+def test_keyword_floor_raises_a_task(repo):
+    goal = "store the password hash"
+    assert classify(goal)["route"] == "critical"  # precondition: a goal the classifier floors
+    out = plan(repo, {"tasks": [dict(TWO["tasks"][0], goal=goal), TWO["tasks"][1]]})
+    assert out["tasks"][0]["tier"] == "critical" and "raised to critical" in out["notes"][0]
+
+
+def test_long_parent_id_does_not_split(repo):
+    assert plan(repo, TWO, task_id="p" * 62)["status"] == "no_split"
+
+
+def test_unfinished_plan_is_not_replaced(repo):
+    plan(repo, TWO)
+    out = plan(repo, TWO)
+    assert out["status"] == "failed" and "unfinished plan" in out["reason"]
+
+
+def test_unreadable_plan_file_does_not_split(repo):
+    code, raw = call("plan", "--task-id", "P1", "--task-route", "complex", "--plan", f"@{repo / 'missing.md'}")
+    assert code == 0 and json.loads(raw)["status"] == "no_split"

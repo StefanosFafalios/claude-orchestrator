@@ -24,6 +24,7 @@ from pathlib import Path
 import engine_state
 import route_engine
 import write_handoff
+from classify_task import FLOOR_ROUTES, classify
 from engine_state import ENGINES, TASK_ID_RE, ConfigError, load_config, load_synced_state, project_dir, redact
 from model_map import ROUTES
 
@@ -400,6 +401,145 @@ def step(args: argparse.Namespace) -> dict:
         return result
 
 
+TASK_TIERS = ("standard", "complex", "critical")
+MAX_TASKS = 8
+SUB_ID_RE = re.compile(r"t\d{1,2}")
+TYPE_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
+
+
+def parse_tasks(text: str) -> list | None:
+    """The last decodable ``{"tasks": [...]}`` object whose items are all objects, or None."""
+    decoder = json.JSONDecoder()
+    found = None
+    for match in re.finditer(r'\{\s*"tasks"', text):
+        try:
+            obj, _ = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if isinstance(obj.get("tasks"), list) and all(isinstance(t, dict) for t in obj["tasks"]):
+            found = obj["tasks"]
+    return found
+
+
+def _task_error(task: dict, seen: list, parent: str) -> str | None:
+    tid = task.get("id")
+    if not isinstance(tid, str) or not SUB_ID_RE.fullmatch(tid) or tid in seen:
+        return f"bad or duplicate id {str(tid)[:20]!r}"
+    if not isinstance(task.get("goal"), str) or not task["goal"].strip():
+        return f"{tid}: no goal"
+    if task.get("tier") not in TASK_TIERS:
+        return f"{tid}: tier must be one of {', '.join(TASK_TIERS)}"
+    if task.get("type") is not None and not (isinstance(task["type"], str) and TYPE_RE.fullmatch(task["type"])):
+        return f"{tid}: bad type"
+    files = task.get("files") or []
+    if not isinstance(files, list) or not all(
+            isinstance(f, str) and f and not Path(f).is_absolute() and ".." not in Path(f).parts for f in files):
+        return f"{tid}: each file must be a relative path without '..'"
+    deps = task.get("depends_on") or []
+    if not isinstance(deps, list) or not all(d in seen for d in deps):
+        return f"{tid}: depends_on must name earlier tasks"
+    if not TASK_ID_RE.match(f"{parent}.{tid}"):
+        return f"{tid}: sub-task id {parent}.{tid} is not a valid task id"
+    return None
+
+
+def validate_tasks(tasks: list, route: str, parent: str) -> tuple:
+    """``(tasks, notes, reason)``: normalized tasks and the clamps applied, or a reason not to split."""
+    if ROUTES.index(route) < ROUTES.index("complex"):
+        return [], [], f"route {route} is never split"
+    if not tasks:
+        return [], [], "no task list"
+    if len(tasks) == 1:
+        return [], [], "one task"
+    if len(tasks) > MAX_TASKS:
+        return [], [], f"at most {MAX_TASKS} tasks"
+    cap = min(route, "critical", key=ROUTES.index)
+    out, notes, seen = [], [], []
+    for task in tasks:
+        error = _task_error(task, seen, parent)
+        if error:
+            return [], [], error
+        tid, tier, files = task["id"], task["tier"], list(task.get("files") or [])
+        seen.append(tid)
+        if ROUTES.index(tier) > ROUTES.index(cap):
+            notes.append(f"{tid}: {tier} capped at {cap}")
+            tier = cap
+        # The floor wins over the cap: a sub-goal naming a critical area is never cheaper than it.
+        floor = classify(task["goal"] + " " + " ".join(files))["route"]
+        if floor in FLOOR_ROUTES and ROUTES.index(floor) > ROUTES.index(tier):
+            notes.append(f"{tid}: {tier} raised to {floor} by the keyword floor")
+            tier = floor
+        out.append({"id": tid, "sub_task_id": f"{parent}.{tid}", "goal": redact(task["goal"].strip()), "tier": tier,
+                    "type": task.get("type"), "files": files, "depends_on": list(task.get("depends_on") or []),
+                    "acceptance": redact(str(task.get("acceptance") or "")), "status": "pending", "models": []})
+    return out, notes, None
+
+
+def plan_root(parent: str) -> Path:
+    return project_dir() / ".claude" / "orchestrator" / "runs" / parent
+
+
+def _save_plan(path: Path, plan: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    _write(tmp, json.dumps(plan, indent=1))
+    os.replace(tmp, path)
+
+
+def _next_task(plan: dict) -> dict | None:
+    """The first pending task whose dependencies are done, as the caller's next object."""
+    done = {t["id"] for t in plan["tasks"] if t["status"] == "done"}
+    for task in plan["tasks"]:
+        if task["status"] == "pending" and set(task["depends_on"]) <= done:
+            nxt = {"id": task["id"], "sub_task_id": task["sub_task_id"], "tier": task["tier"],
+                   "brief": str(plan_root(plan["parent"]) / "tasks" / f"{task['id']}.md")}
+            if task["type"]:
+                nxt["type"] = task["type"]
+            return nxt
+    return None
+
+
+def _brief(plan: dict, task: dict) -> str:
+    lines = []
+    if plan["objective"]:
+        lines += ["Overall objective:", plan["objective"], ""]
+    lines.append(f"Your task ({task['id']}, {task['tier']}): {task['goal']}")
+    if task["files"]:
+        lines.append("Files: " + ", ".join(task["files"]))
+    lines.append(f"Done when: {task['acceptance'] or 'the tests pass'}")
+    lines += [f"Not yours: {t['id']}: {t['goal']}" for t in plan["tasks"] if t is not task]
+    lines.append("Do only this task and leave the test suite passing.")
+    return "\n".join(lines) + "\n"
+
+
+def plan_create(args: argparse.Namespace) -> dict:
+    root = plan_root(args.task_id)
+    path = root / "plan.json"
+    if path.exists():
+        old = json.loads(path.read_text(encoding="utf-8"))
+        if any(t.get("status") != "done" for t in old.get("tasks", [])):
+            return {"status": "failed", "reason": f"an unfinished plan exists for {args.task_id}"}
+    try:
+        text = write_handoff.read_arg(args.plan)
+    except OSError:
+        text = ""
+    tasks, notes, reason = validate_tasks(parse_tasks(text) or [], args.task_route, args.task_id)
+    if reason:
+        return {"status": "no_split", "reason": reason}
+    objective = redact(write_handoff.read_arg(args.objective)) if args.objective else ""
+    plan = {"parent": args.task_id, "route": args.task_route, "objective": objective, "notes": notes, "tasks": tasks}
+    briefs = root / "tasks"
+    if briefs.exists():  # a finished earlier plan under this id
+        for old_brief in briefs.glob("*.md"):
+            old_brief.unlink()
+    briefs.mkdir(parents=True, exist_ok=True)
+    for task in tasks:
+        _write(briefs / f"{task['id']}.md", _brief(plan, task))
+    _save_plan(path, plan)
+    listed = [dict({"id": t["id"], "tier": t["tier"], "depends_on": t["depends_on"]}, **({"type": t["type"]} if t["type"] else {}))
+              for t in tasks]
+    return {"status": "split", "plan": str(path), "tasks": listed, "notes": notes, "next": _next_task(plan)}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -424,6 +564,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limited-engine", choices=ENGINES, help="a Claude agent the caller ran hit its usage limit")
     p.add_argument("--completed", help="with --limited-engine: work done so far; @file reads a file")
     p.add_argument("--remaining", help="with --limited-engine: work left; @file reads a file")
+    pl = sub.add_parser("plan", help="store an architect task list, or walk it")
+    pl.add_argument("--task-id", required=True)
+    pl.add_argument("--task-route", choices=ROUTES)
+    pl.add_argument("--plan", help="the architect's reply; @file reads a file")
+    pl.add_argument("--objective", help="the overall objective; @file reads a file")
     t = sub.add_parser("tests", help="run the configured test command")
     t.add_argument("--task-id", required=True)
     return parser
@@ -435,6 +580,9 @@ def main(argv: list | None = None) -> int:
     if getattr(args, "limited_engine", None) and not (args.completed and args.remaining):
         print("error: --limited-engine needs --completed and --remaining", file=sys.stderr)
         return 2
+    if args.command == "plan" and not (args.plan and args.task_route):
+        print("error: plan needs --plan and --task-route", file=sys.stderr)
+        return 2
     parent = getattr(args, "parent_task_id", None)
     if not TASK_ID_RE.match(args.task_id) or (parent and not TASK_ID_RE.match(parent)):
         print(f"error: unsafe task id {args.task_id!r}", file=sys.stderr)
@@ -442,6 +590,8 @@ def main(argv: list | None = None) -> int:
     try:
         if args.command == "tests":
             result = {"status": "done", "tests": run_tests(load_config(), step_dir(args.task_id, "tests"))}
+        elif args.command == "plan":
+            result = plan_create(args)
         else:
             result = step(args)
     except ConfigError as exc:
