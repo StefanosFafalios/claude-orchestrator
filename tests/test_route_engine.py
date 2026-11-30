@@ -434,6 +434,31 @@ def test_task_approval_never_covers_the_reviewer(config, monkeypatch):
     assert (result["engine"], result["model"]) == ("openrouter", "vendor/or-model")
 
 
+def test_fallback_to_openrouter_off_stops_offers_for_low_subscriptions(config, monkeypatch):
+    or_first(config, monkeypatch, "scout", "complex")
+    config["fallback"] = {"claude_to_openrouter": False, "codex_to_openrouter": False}
+    s = state(claude="near_limit", claude_pct=4, codex="limited", codex_pct=0)
+    assert "openrouter_offer" not in route("scout", "complex", config, s)
+    config["fallback"]["claude_to_openrouter"] = True
+    assert "openrouter_offer" in route("scout", "complex", config, s)
+
+
+def test_fallback_switches_do_not_hide_openrouter_only_rows(config, monkeypatch):
+    """Nothing falls back when no subscription serves the row: the offer stays."""
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    config["fallback"] = {"claude_to_openrouter": False, "codex_to_openrouter": False}
+    assert "openrouter_offer" in route("scout", "complex", config, state())
+
+
+def test_paused_openrouter_run_stops_new_offers(config, monkeypatch, project):
+    """A run paused over budget awaits the owner's continue/stop: no new spend on top."""
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    run = project / ".claude" / "orchestrator" / "openrouter-runs" / "20261129T100000-abcdef"
+    run.mkdir(parents=True)
+    (run / "paused.json").write_text("{}")
+    assert "openrouter_offer" not in route("scout", "complex", config, state())
+
+
 def test_openrouter_only_row_returns_offer(config, monkeypatch):
     or_first(config, monkeypatch, "scout", "complex", only=True)
     result = route("scout", "complex", config, state())
@@ -557,6 +582,18 @@ def test_recorded_effort_wins_for_default_row(config):
     # The override is for the top-model rows only; cheap helper roles keep their row effort.
     assert route("scout", "supercritical", config, s, "t1")["effort"] == "low"
 
+
+def test_every_parent_approval_covers_a_split_subtask(config, monkeypatch):
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    s = state()
+    s["openrouter_approvals"] = {"gp": now_iso()}  # the workflow's own parent, not the sub-task's direct parent
+    assert route("scout", "complex", config, s, task_key="p1.t1", parent_task_id=["p1", "gp"])["engine"] == "openrouter"
+
+
+def test_effort_comes_from_the_first_parent_that_has_one(config):
+    s = {**state(), "supercritical_efforts": {"gp": "high"}}
+    r = route("architecture", "supercritical", config, s, "p1.t1", parent_task_id=["p1", "gp"], permission_mode="default")
+    assert r["effort"] == "high"
 
 def test_default_row_inherits_parent_effort_in_any_permission_mode(config):
     s = {**state(), "supercritical_efforts": {"p": "xhigh"}}

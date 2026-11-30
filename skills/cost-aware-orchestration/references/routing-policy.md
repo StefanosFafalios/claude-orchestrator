@@ -72,7 +72,8 @@ Only Claude and Codex take part: OpenRouter is never picked without the owner's 
 subscription engine serves the row, or all that do are at or below `thresholds.openrouter_ask_pct`
 (5%) remaining, the result carries `openrouter_offer`; ask the owner, and on yes run
 `engine_state.py approve-openrouter --task-id <id>` (valid 12 hours) and route again (approvals cover sub-tasks via
-`--parent-task-id`). A task's yes never covers its reviewers (main or style): a review offer is always its own
+`--parent-task-id`). No offer while an OpenRouter run is paused over budget, nor for a row a
+subscription serves when every such engine has `fallback.<engine>_to_openrouter: false`. A task's yes never covers its reviewers (main or style): a review offer is always its own
 question, approved with `--role review`. Headless routes never offer.
 A `near_limit` or `limited` engine is skipped while a healthy candidate exists. If every
 candidate is constrained, use the one with the most remaining quota, one atomic task, human
@@ -102,15 +103,15 @@ on whichever engine can serve it, using the same headroom and constrained rules 
 implementation. Same-model safeguard: a model that implemented (any engine), including a
 fix-pass escalation or a fallback model, is skipped; pass each as a repeated
 `--implementation-model`, and the reviewer must be at least as capable as the strongest. Trivial tasks get no model review: the tests and lint gate them. Supercritical review uses the top
-model, which never implements. Claude reviews run as `verifier`; Codex and OpenRouter
-reviews as `codex-reviewer`, whose prompt names the wrapper and model.
+model, which never implements. Claude reviews run as the `reviewer` agent; Codex and OpenRouter
+reviews run inside `orchestrate.py step --role review`, which builds the request and returns findings.
 
 With `review.split` (default true) the main review covers correctness, efficiency and
 security; `--role style_review` adds a `style-reviewer` pass (the `routing.style_review`
 row, cheapest first at low effort) for standards, best-practice and reduction. It is
 skipped for trivial tasks, when `review.split` is false (the main review then covers all
-six categories) or when its routed engine is constrained. Off Claude it runs as
-`codex-reviewer` through the engine's wrapper; exit 42 marks that engine limited and re-routes.
+six categories) or when its routed engine is constrained. Off Claude it runs through
+`orchestrate.py step --role style_review`; exit 42 marks that engine limited and re-routes.
 
 ## Scout
 
@@ -147,18 +148,30 @@ failed fix), opus / high for complex and critical, the top model / medium for su
 Claude constrained and another engine usable: that engine.
 Claude near limit and the others limited: Claude sonnet / high instead of opus, with human review.
 
+## Split plans
+
+An architect reply with more than one task (`tasks`, see `agents/architect.md`) goes through
+`orchestrate.py plan`, which validates it (at most 8 tasks, ids `t1`..., dependencies on earlier
+tasks only, relative file paths), caps each tier at the overall tier (supercritical: `critical`)
+and raises it to the keyword floor of its goal and files (the floor wins over the cap). Anything
+invalid, or a single task: no split. Tasks run one after another as `<id>.<tid>` with
+`--parent-task-id <id>` (OpenRouter approvals and supercritical effort carry over), each at its own
+tier; a task that stays red, fails, blocks or pauses stops the run for the owner. One review and
+one style review at the overall tier (or the highest task tier, when the floor raised one above it)
+check the whole change, by a reviewer at least as capable as every model that wrote code. A whole-task re-tier still never goes down from critical.
+
 ## Fallback
 
 1. The wrappers exit 42 only on usage-limit messages. Authentication, permission,
    network and ordinary tool errors exit 1 and are never handed off.
-2. On 42: `engine_state.py mark-limit --engine <engine>`, then `write_handoff.py` with
-   completed and remaining work, then re-route with `--exclude-engine <engine>` and run that
-   engine's wrapper (`claude_with_fallback.sh`, `codex_with_fallback.sh`, `openrouter_run.py`)
-   with the handoff file.
+2. On 42 (or 44): `orchestrate.py step` marks the engine, writes a handoff with completed and
+   remaining work, re-routes with that engine excluded and runs the next one; a Claude agent
+   that hit its limit is handed over with `--limited-engine claude`.
 3. The replacement engine receives the handoff, never the original broad prompt. The
    handoff's `## Do not redo` section lists completed work.
 4. Each engine is tried at most once per task. If all hit limits, stop and ask the human.
-5. Handoffs live in `.claude/orchestrator/handoffs/<task-id>.md`; rerunning with the
+5. Handoffs live in the step's `log_dir` under `.claude/orchestrator/runs/<task-id>/` (the
+   session's own ones in `.claude/orchestrator/handoffs/<task-id>.md`); rerunning with the
    handoff resumes from where the previous engine stopped.
 
 ## Pause on overspend (exit 43)

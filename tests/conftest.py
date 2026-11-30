@@ -1,6 +1,7 @@
 """Shared fixtures: every test runs against a throwaway project directory."""
 
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -39,6 +40,31 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     (tmp_path / ".claude").mkdir()
     return tmp_path
+
+
+@pytest.fixture
+def repo(project, monkeypatch, tmp_path_factory):
+    """A git project with a fake Codex CLI (``FAKE_CODEX=ok|limit|logged_out|unsupported|say|big``; ``FAKE_SLEEP`` delays it).
+
+    Review requests get ``FAKE_REVIEW_OUT`` (default: no findings) unless the run is limited or unsupported.
+    """
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    bin_dir = tmp_path_factory.mktemp("bin")
+    codex = bin_dir / "codex"
+    codex.write_text('#!/bin/sh\nif [ "$FAKE_CODEX" = limit ]; then echo "You have hit your usage limit" >&2; exit 1; fi\n'
+                     'if [ "$FAKE_CODEX" = logged_out ]; then echo "Error: not logged in" >&2; exit 1; fi\n'
+                     'if [ "$FAKE_CODEX" = unsupported ]; then echo "The \'gpt-x\' model is not supported when using Codex '
+                     'with a ChatGPT account." >&2; exit 1; fi\n'
+                     'case "$*" in *"Reply with only this JSON"*) out="${FAKE_REVIEW_OUT:-}"; '
+                     '[ -n "$out" ] || out=\'{"findings": []}\'; printf \'%s\\n\' "$out"; exit 0;; esac\n'
+                     'case "$*" in *"--sandbox read-only"*) [ "$FAKE_CODEX" = say ] || [ "$FAKE_CODEX" = big ] || '
+                     '{ echo "codex read-only"; exit 0; };; esac\n'
+                     'if [ "$FAKE_CODEX" = say ]; then printf \'%s\\n\' "$FAKE_CODEX_OUT"; exit 0; fi\n'
+                     'if [ "$FAKE_CODEX" = big ]; then head -c 1000000 /dev/zero | tr \'\\0\' x; exit 0; fi\n'
+                     'sleep "${FAKE_SLEEP:-0}"\necho "changed app.py" > app.py\necho "codex done"\n')
+    codex.chmod(0o755)
+    monkeypatch.setenv("CODEX_BIN", str(codex))
+    return project
 
 
 @pytest.fixture

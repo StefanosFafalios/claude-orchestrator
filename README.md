@@ -7,8 +7,15 @@ and quota deliberately:
   critical or supercritical by the main model using conversation context and a keyword safety floor, then routed to the
   cheapest sufficient Claude model and effort.
 - **Tiered subagents**: `scout` (haiku/low), `implementer` (sonnet/medium),
-  `architect` (opus/high), `verifier` (sonnet/medium), `style-reviewer` (haiku/low), `doc-updater`
-  (haiku/low), `researcher` (sonnet/medium), and `codex-reviewer`.
+  `architect` (opus/high), `reviewer` (sonnet/medium), `style-reviewer` (haiku/low), `doc-updater`
+  (haiku/low) and `researcher` (sonnet/medium). The review agent was called `verifier` before
+  0.18.0: permission rules naming `cost-aware-orchestrator:verifier` must use `reviewer`.
+- **One call per step**: `scripts/orchestrate.py step` routes a step, runs it on Codex or
+  OpenRouter (falling back on a limit), keeps the full output on disk and returns about ten
+  lines of JSON; Claude steps come back as the agent call to launch.
+- **Split plans**: when the architect splits work into tasks, `orchestrate.py plan` checks the
+  list and stores it; each task runs at its own tier (down to standard), one after another, and
+  one review at the overall tier checks the whole change.
 - **Three engines**: Claude, plus optional Codex (your local Codex CLI) and optional
   OpenRouter (pay-per-token, under a yearly allowance you choose; off by default).
 - **Quota fallback**: when an engine is near or at its limit, the remaining work goes
@@ -57,7 +64,7 @@ flowchart TD
     ATOM --> IMPL
     PRE --> IMPL{Implementation<br/>engine}
     IMPL -- Claude --> CI[implementer agent<br/>may re-tier up/down once]
-    IMPL -- "Codex / OpenRouter" --> CX[write_handoff.py, then<br/>codex_with_fallback.sh or openrouter_run.py]
+    IMPL -- "Codex / OpenRouter" --> CX[orchestrate.py step<br/>handoff, wrapper, compact result]
     CI -. "re-tier (handoff keeps done work;<br/>critical never downgrades)" .-> R
     CI --> X{"Usage limit (exit 42)?<br/>exit 43 = paused, ask you"}
     CX --> X
@@ -251,7 +258,9 @@ serves a step (Fable), or every subscription that does is at or below
 session asks you: OpenRouter, the nearly-out subscription, or stop. A yes
 (`engine_state.py approve-openrouter --task-id <id>`) covers that task for 12 hours, except its reviewers: an OpenRouter reviewer (main or style) is always
 asked for separately (`--role review`). Headless runs
-(`/smart-task`) never ask, so they never use OpenRouter without a stored yes. The cheap
+(`/smart-task`) never ask, so they never use OpenRouter without a stored yes. No offer
+appears while an OpenRouter run is paused over budget, or when `fallback.claude_to_openrouter`
+(or `codex_to_openrouter`) is `false` for every subscription serving the step. The cheap
 OpenRouter decider runs on a standing yes. When all are constrained, the engine with the most remaining quota does one atomic task and a human
 reviews. Full table:
 [`skills/cost-aware-orchestration/references/routing-policy.md`](skills/cost-aware-orchestration/references/routing-policy.md).

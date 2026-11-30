@@ -22,7 +22,7 @@ from engine_state import ENGINES, ConfigError, load_config, load_state  # noqa: 
 
 PLUGIN = "cost-aware-orchestrator"
 LABELS = {"codex": "Codex", "openrouter": "OpenRouter"}
-AGENTS = {"scout", "implementer", "architect", "verifier", "codex-reviewer", "style-reviewer"}
+AGENTS = {"scout", "implementer", "architect", "reviewer", "style-reviewer"}
 
 
 def plugin_agent(subagent_type: str) -> str | None:
@@ -50,10 +50,6 @@ def violation(agent: str, prompt: str, config: dict, root: Path) -> str | None:
     blocked = ("limited", "unavailable")
     if agent == "implementer" and state["claude"].get("status") in blocked:
         return f"Claude is marked {state['claude']['status']}: write a handoff and route implementation to another engine instead."
-    if agent == "codex-reviewer":
-        engine = "openrouter" if "openrouter_run.py" in prompt or "review_run.py" in prompt else "codex"
-        if state[engine].get("status") in blocked:
-            return f"{LABELS[engine]} is marked {state[engine]['status']}: use the verifier agent for review instead."
     return None
 
 

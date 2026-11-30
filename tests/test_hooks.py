@@ -87,7 +87,7 @@ def test_engine_limits_block_matching_agents(project):
     decision, reason = dispatch(project, "cost-aware-orchestrator:implementer", "add tests")
     assert decision == "deny" and "another engine" in reason and "to Codex" not in reason
     state.write_text(json.dumps({"codex": {"status": "limited"}}))
-    assert dispatch(project, "cost-aware-orchestrator:codex-reviewer", "review diff")[0] == "deny"
+    assert dispatch(project, "cost-aware-orchestrator:reviewer", "review diff")[0] == "allow"
     assert dispatch(project, "cost-aware-orchestrator:implementer", "add tests")[0] == "allow"
 
 
@@ -101,7 +101,7 @@ def test_denies_models_the_claude_subscription_cannot_run(project):
     assert decision == "deny" and "OpenRouter" in reason
     # OpenRouter is pay per use: the guard never points at it without the user's yes.
     assert "approve-openrouter" in reason and "with openrouter_run.py" not in reason
-    assert dispatch(project, "cost-aware-orchestrator:verifier", "review", model="fable")[0] == "deny"
+    assert dispatch(project, "cost-aware-orchestrator:reviewer", "review", model="fable")[0] == "deny"
     assert dispatch(project, "general-purpose", "x", model="anthropic/claude-fable-5.2")[0] == "deny"
     assert dispatch(project, "general-purpose", "add tests", model="opus")[0] == "allow"
     assert dispatch(project, "general-purpose", "add tests", model="inherit")[0] == "allow"
@@ -138,12 +138,12 @@ def test_directive_rows_rubric_and_floor(project, write_config):
     complex_text = context(project, "debug intermittent failure")
     assert all(f"\n{tier}:" in complex_text for tier in ("complex", "critical"))
     assert all(f"\n{tier}:" not in complex_text for tier in ("trivial", "standard"))
-    assert "review=codex-reviewer/" in next(line for line in text.splitlines() if line.startswith("complex:"))
+    assert "review=reviewer[Codex]/" in next(line for line in text.splitlines() if line.startswith("complex:"))
     for tier in ("standard", "complex", "critical", "supercritical"):
         assert next(line for line in text.splitlines() if line.startswith(f"{tier}:")).endswith(
             "; docs=doc-updater/haiku/low."), tier
     assert "docs=" not in next(line for line in text.splitlines() if line.startswith("trivial:"))
-    assert text.count("Codex: write_handoff.py") == 1
+    assert text.count("steps: orchestrate.py step") == 1
     for prompt in ("yes", "fix typo in README", "commit and push"):
         assert "Floor:" not in context(project, prompt)
     assert "pytest -q" in text and "Visibility:" in text
@@ -186,7 +186,7 @@ def test_questions_skip_routing(project):
 def test_directive_routes_to_codex_when_claude_limited(project):
     (project / ".claude" / "engine-state.json").write_text(json.dumps({"claude": {"status": "limited", "remaining_pct": 0}}))
     text = context(project, "add unit tests for parser")
-    assert "Rows marked [Codex] implement on Codex: delegate" in text and "codex_with_fallback.sh" in text
+    assert "Rows marked [Codex] implement on Codex: delegate" in text and "Codex steps: orchestrate.py step" in text
     assert "trivial: handle directly, lowest effort, no review." in text
 
 
@@ -236,7 +236,7 @@ def test_type_rows_compare_by_step_key(project, write_config):
     typed = next(line for line in lines if line.startswith("standard/tests:"))
     # The base row is quota constrained and the type row is not: no misaligned docs= or quota entry.
     assert "quota constrained" in base
-    assert typed == "standard/tests: implement=implementer/haiku/low; review=verifier/sonnet/medium."
+    assert typed == "standard/tests: implement=implementer/haiku/low; review=reviewer/sonnet/medium."
     assert not any(line.startswith(("complex/", "critical/", "standard/docs")) for line in lines)
 
 
@@ -298,6 +298,10 @@ def test_openrouter_shown_when_enabled(project, write_config, monkeypatch):
     assert "openrouter=healthy(100%)" in text
 
 
+
+def test_hook_names_the_plan_runner(project):
+    assert "architect task lists: orchestrate.py plan" in context(project)
+
 def test_openrouter_without_budget_gets_a_notice(project, write_config, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
     write_config({"engines": {"openrouter": True}})
@@ -328,12 +332,6 @@ def test_legacy_keys_notice(project, write_config):
     assert 'Legacy config keys ignored: defaults; models now come from "models"/"routing"' in text
 
 
-def test_guard_denies_openrouter_review_when_openrouter_limited(project):
-    (project / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter": {"status": "limited"}}))
-    assert dispatch(project, "cost-aware-orchestrator:codex-reviewer", "run openrouter_run.py handoff")[0] == "deny"
-    assert dispatch(project, "cost-aware-orchestrator:codex-reviewer", "review diff")[0] == "allow"
-
-
 def openrouter_only(write_config, monkeypatch, role):
     """Config where the standard row for ``role`` can only run on OpenRouter."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
@@ -356,8 +354,30 @@ def test_openrouter_only_review_shows_ask(project, write_config, monkeypatch):
     openrouter_only(write_config, monkeypatch, "review")
     text = context(project, "add a button")
     assert "review=ask:OpenRouter/vendor/model/medium" in text
-    assert "codex-reviewer[OpenRouter]" not in text
+    assert "reviewer[OpenRouter]" not in text
     assert "approve-openrouter" in text and "--role review" in text
+
+
+def test_type_row_offer_gets_ask_and_run_lines(project, write_config, monkeypatch):
+    """Only a type row offers OpenRouter: the session still needs the ask and run lines."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config({"engines": {"codex": False, "openrouter": True}, "balance": {"mode": "off"},
+                  "models": {"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}},
+                  "routing": {"implementation": {"standard": {"types": {"frontend": {"models": ["or-model"], "effort": "medium"}}}}}})
+    text = context(project, "add a button")
+    assert "standard/frontend: implement=ask:OpenRouter/vendor/model/medium" in text
+    assert "approve-openrouter" in text and "orchestrate.py step" in text
+
+
+def test_research_on_claude_with_offer_keeps_openrouter_hint(project, write_config, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config({"engines": {"codex": False, "openrouter": True}, "balance": {"mode": "off"},
+                  "models": {"or-model": {"score": 99, "engines": {"openrouter": "vendor/model"}}},
+                  "routing": {"research": {"standard": {"models": ["haiku", "or-model"], "effort": "low"}}}})
+    (project / ".claude" / "engine-state.json").write_text(json.dumps({"claude": {"status": "near_limit", "remaining_pct": 4}}))
+    text = context(project, "add a button")
+    assert "research=haiku/low or ask:OpenRouter/vendor/model/low" in text
+    assert "research_run.py --query-file" in text
 
 
 def test_no_ask_line_without_offer(project, write_config, monkeypatch):
@@ -371,11 +391,11 @@ def test_openrouter_review_row_and_run_line(project, write_config, monkeypatch):
     openrouter_only(write_config, monkeypatch, "review")
     approve(project, "add a button", role="review")
     text = context(project, "add a button")
-    assert "codex-reviewer[OpenRouter]/vendor/model/medium" in text
-    run_line = next(line for line in text.splitlines() if line.startswith("OpenRouter: "))
-    assert "OPENROUTER_SANDBOX=workspace-write (read-only for scout)" in run_line
-    assert "reviews and style: codex-reviewer with review_run.py (one call); exit 43" in run_line
-    assert "codex_with_fallback.sh" not in text and "Rows marked [OpenRouter]" not in text
+    assert "review=reviewer[OpenRouter]/vendor/model/medium" in text
+    run_line = next(line for line in text.splitlines() if line.startswith("OpenRouter steps: "))
+    assert "orchestrate.py step --role <role> --task-route <tier> --task-id <id>" in run_line
+    assert "paused (ask continue/stop)" in run_line and "ask (AskUserQuestion)" in run_line
+    assert "write_handoff.py" not in text and "review_run.py" not in text and "Rows marked [OpenRouter]" not in text
 
 
 def test_openrouter_implementation_row_delegates(project, write_config, monkeypatch):
@@ -384,7 +404,7 @@ def test_openrouter_implementation_row_delegates(project, write_config, monkeypa
     text = context(project, "add a button")
     assert "implement=[OpenRouter] OpenRouter/vendor/model/medium" in text
     assert "Rows marked [OpenRouter] implement on OpenRouter: delegate" in text
-    assert "openrouter_run.py <handoff>" in text
+    assert "orchestrate.py step" in text and "openrouter_run.py <handoff>" not in text
 
 
 def test_decider_line_replaces_classify_line_only_when_usable(project, write_config, monkeypatch):
@@ -471,8 +491,8 @@ def test_every_agent_reports_tersely():
 
 def test_unavailable_engines_block_matching_agents(project):
     state = project / ".claude" / "engine-state.json"
-    state.write_text(json.dumps({"codex": {"status": "unavailable"}}))
-    decision, reason = dispatch(project, "cost-aware-orchestrator:codex-reviewer", "review diff")
+    state.write_text(json.dumps({"claude": {"status": "unavailable"}}))
+    decision, reason = dispatch(project, "cost-aware-orchestrator:implementer", "add tests")
     assert decision == "deny" and "unavailable" in reason
 
 
@@ -481,3 +501,16 @@ def test_openrouter_only_implementation_asks_instead_of_stopping(project, write_
     text = context(project, "add a button")
     assert "implement=ask:OpenRouter/vendor/model/medium" in text
     assert "No engine available" not in text and "quota constrained" not in text
+
+
+def test_review_rows_use_reviewer_name(project):
+    rows = [line for line in context(project, "Refactor the authentication service and add tests").splitlines()
+            if line.split(":")[0] in ("standard", "complex", "critical", "supercritical")]
+    assert rows and all("review=reviewer" in row for row in rows)
+    assert not any("verifier" in row or "codex-reviewer" in row for row in rows)
+
+
+def test_guard_allows_reviewer_and_drops_old_names(project):
+    assert dispatch(project, "cost-aware-orchestrator:reviewer", "review diff")[0] == "allow"
+    from validate_agent_dispatch import AGENTS
+    assert "reviewer" in AGENTS and not {"verifier", "codex-reviewer"} & AGENTS

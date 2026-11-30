@@ -27,7 +27,8 @@ import time
 from datetime import datetime
 
 import model_map
-from engine_state import ENGINES, ConfigError, effective_status, engine_enabled, load_config, load_synced_state
+from engine_state import (ENGINES, ConfigError, effective_status, engine_enabled, load_config, load_synced_state,
+                          project_dir)
 
 DEFAULT_BALANCED = ("standard", "complex")
 
@@ -94,6 +95,9 @@ def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str 
     config = engines.config
     if not engines.enabled["openrouter"] or "openrouter" in exclude or engines.status["openrouter"] == "limited":
         return None, ""
+    # A run paused over budget awaits the owner's continue/stop (openrouter_run.py): no new spend on top.
+    if any((project_dir() / ".claude" / "orchestrator" / "openrouter-runs").glob("*/paused.json")):
+        return None, ""
     model = next((m for m in model_ids if model_map.engine_name(config, m, "openrouter")), None)
     if not model:
         return None, ""
@@ -101,6 +105,10 @@ def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str 
     subs = [e for e in SUBSCRIPTIONS if engines.enabled[e] and e not in exclude and engines.status[e] != "limited"
             and any(model_map.engine_name(config, m, e) for m in model_ids)]
     if any(engines.remaining(e) > ask for e in subs):
+        return None, ""
+    # Offering OpenRouter for a row a subscription serves is a fallback: honour fallback.<engine>_to_openrouter.
+    serving = [e for e in SUBSCRIPTIONS if engines.enabled[e] and any(model_map.engine_name(config, m, e) for m in model_ids)]
+    if serving and not any(engines.fallback_allowed(e, "openrouter") for e in serving):
         return None, ""
     return model, (f"subscriptions at or below {ask:g}% remaining" if subs else "no subscription engine serves this row")
 
@@ -178,15 +186,21 @@ def _implementer(config: dict, name: str) -> str | None:
     return next((m for m in (model_map.canonical(config, e, name) for e in ENGINES) if m), None)
 
 
-def supercritical_effort(state: dict, task_key: str | None, parent_task_id: str | None,
+def _parents(parent_task_id: str | list | tuple | None) -> list:
+    """One parent id or several (a split task: its plan's task, then that task's own parent)."""
+    return [parent_task_id] if isinstance(parent_task_id, str) else [p for p in (parent_task_id or ()) if p]
+
+
+def supercritical_effort(state: dict, task_key: str | None, parent_task_id: str | list | tuple | None,
                          permission_mode: str | None, headless: bool) -> tuple[str, bool]:
     """Effort for an ``ask`` row as ``(effort, requires_human_review)``."""
     efforts = state.get("supercritical_efforts", {})
     if task_key and task_key in efforts:
         return efforts[task_key], False
     auto = permission_mode == "auto"
-    if auto and parent_task_id and parent_task_id in efforts:
-        return efforts[parent_task_id], False
+    inherited = next((p for p in _parents(parent_task_id) if p in efforts), None)
+    if auto and inherited:
+        return efforts[inherited], False
     if headless:
         return ("medium", False) if auto else ("", True)
     return "ask", False
@@ -211,9 +225,10 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         return _none("the config has no routing.research row", human=False)
     engines = Engines(config, state)
     approvals = state.get("openrouter_approvals", {})
-    allow = allow_openrouter or any(_fresh(approvals.get(k)) for k in (task_key, parent_task_id) if k)
+    keys = [k for k in (task_key, *_parents(parent_task_id)) if k]  # parent_task_id: one id or several
+    allow = allow_openrouter or any(_fresh(approvals.get(k)) for k in keys)
     # The reviewer needs its own yes (``--role review``); ':' never appears in a task id.
-    review_allow = any(_fresh(approvals.get(f"{k}:review")) for k in (task_key, parent_task_id) if k)
+    review_allow = any(_fresh(approvals.get(f"{k}:review")) for k in keys)
     entry = dict(model_map.row(config, role, task_route, task_type))
     human = False
     per_model = entry.get("model_effort", {})
@@ -222,9 +237,10 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         per_model = {}
     elif (role, task_route) in model_map.ASK_ALLOWED:  # user-named effort: top-model rows only
         efforts = state.get("supercritical_efforts", {})
-        if task_key in efforts or parent_task_id in efforts:
+        named = next((k for k in keys if k in efforts), None)
+        if named:
             per_model = {}
-        entry["effort"] = efforts.get(task_key, efforts.get(parent_task_id, entry["effort"]))
+            entry["effort"] = efforts[named]
     models = list(entry["models"])
     if role == "implementation":
         return _result(config, _select(engines, models, task_key, True, tuple(exclude), task_route, allow),
@@ -295,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
                              "from --task-id); repeat for each, e.g. after a fix escalation")
     parser.add_argument("--exclude-engine", action="append", default=[], choices=ENGINES,
                         help="never pick this engine (repeatable)")
-    parser.add_argument("--parent-task-id", help="parent task id (supercritical effort)")
+    parser.add_argument("--parent-task-id", action="append", help="parent task id (approvals, supercritical effort); repeatable")
     parser.add_argument("--permission-mode", help="permission mode of the session (supercritical effort)")
     parser.add_argument("--headless", action="store_true", help="no human available to answer questions")
     parser.add_argument("--task-type", help="optional type (frontend, debug, refactor, tests, docs); others are ignored")
