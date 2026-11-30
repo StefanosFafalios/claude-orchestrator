@@ -423,6 +423,12 @@ def parse_tasks(text: str) -> list | None:
     return found
 
 
+def _relative(path: str) -> bool:
+    """A project-relative path: not absolute, not home-relative, no '..' with either separator."""
+    posix = path.replace("\\", "/")
+    return bool(path) and not posix.startswith(("/", "~")) and not re.match(r"[A-Za-z]:", posix) and ".." not in posix.split("/")
+
+
 def _task_error(task: dict, seen: list, parent: str) -> str | None:
     tid = task.get("id")
     if not isinstance(tid, str) or not SUB_ID_RE.fullmatch(tid) or tid in seen:
@@ -434,8 +440,7 @@ def _task_error(task: dict, seen: list, parent: str) -> str | None:
     if task.get("type") is not None and not (isinstance(task["type"], str) and TYPE_RE.fullmatch(task["type"])):
         return f"{tid}: bad type"
     files = task.get("files") or []
-    if not isinstance(files, list) or not all(
-            isinstance(f, str) and f and not Path(f).is_absolute() and ".." not in Path(f).parts for f in files):
+    if not isinstance(files, list) or not all(isinstance(f, str) and _relative(f) for f in files):
         return f"{tid}: each file must be a relative path without '..'"
     deps = task.get("depends_on") or []
     if not isinstance(deps, list) or not all(d in seen for d in deps):
@@ -461,7 +466,7 @@ def validate_tasks(tasks: list, route: str, parent: str) -> tuple:
         error = _task_error(task, seen, parent)
         if error:
             return [], [], error
-        tid, tier, files = task["id"], task["tier"], list(task.get("files") or [])
+        tid, tier, files = task["id"], task["tier"], [redact(f) for f in task.get("files") or []]
         seen.append(tid)
         if ROUTES.index(tier) > ROUTES.index(cap):
             notes.append(f"{tid}: {tier} capped at {cap}")
@@ -555,15 +560,20 @@ def plan_next(args: argparse.Namespace) -> dict:
         task = next((t for t in plan["tasks"] if t["id"] == args.done), None)
         if task is None:
             return {"status": "failed", "reason": f"no task {args.done[:20]!r} in the plan"}
+        waiting = [d for d in task["depends_on"] if d not in {t["id"] for t in plan["tasks"] if t["status"] == "done"}]
+        if waiting:
+            return {"status": "failed", "reason": f"{task['id']} depends on unfinished {', '.join(waiting)}"}
         task["status"] = "done"
-        task["models"] += [m for m in dict.fromkeys(args.model or ()) if m not in task["models"]]
+        task["models"] += [m for m in dict.fromkeys(redact(m) for m in args.model or ()) if m not in task["models"]]
         _save_plan(path, plan)
     done = [t["id"] for t in plan["tasks"] if t["status"] == "done"]
     task = _next_task(plan)
     if task:
         return {"status": "next", "task": task, "done": done}
     models = list(dict.fromkeys(m for t in plan["tasks"] for m in t["models"]))
-    return {"status": "complete", "implementation_models": models, "done": done}
+    # A task the keyword floor raised above the overall tier makes the whole change that tier for review.
+    top = max((t["tier"] for t in plan["tasks"]), key=ROUTES.index)
+    return {"status": "complete", "implementation_models": models, "done": done, "top_tier": top}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -574,7 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--task-route", choices=ROUTES, required=True)
     p.add_argument("--task-id", required=True)
     p.add_argument("--task-type")
-    p.add_argument("--parent-task-id")
+    p.add_argument("--parent-task-id", action="append")
     p.add_argument("--permission-mode")
     p.add_argument("--headless", action="store_true")
     what = p.add_mutually_exclusive_group()
@@ -614,8 +624,8 @@ def main(argv: list | None = None) -> int:
                                    or ((args.done or args.model) and not (args.next and args.done))):
         print("error: plan needs --plan with --task-route, or --next [--done <id> [--model <m>]]", file=sys.stderr)
         return 2
-    parent = getattr(args, "parent_task_id", None)
-    if not TASK_ID_RE.match(args.task_id) or (parent and not TASK_ID_RE.match(parent)):
+    parents = getattr(args, "parent_task_id", None) or []
+    if not TASK_ID_RE.match(args.task_id) or not all(TASK_ID_RE.match(p) for p in parents):
         print(f"error: unsafe task id {args.task_id!r}", file=sys.stderr)
         return 2
     try:

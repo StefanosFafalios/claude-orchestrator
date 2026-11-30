@@ -583,6 +583,18 @@ def test_recorded_effort_wins_for_default_row(config):
     assert route("scout", "supercritical", config, s, "t1")["effort"] == "low"
 
 
+def test_every_parent_approval_covers_a_split_subtask(config, monkeypatch):
+    or_first(config, monkeypatch, "scout", "complex", only=True)
+    s = state()
+    s["openrouter_approvals"] = {"gp": now_iso()}  # the workflow's own parent, not the sub-task's direct parent
+    assert route("scout", "complex", config, s, task_key="p1.t1", parent_task_id=["p1", "gp"])["engine"] == "openrouter"
+
+
+def test_effort_comes_from_the_first_parent_that_has_one(config):
+    s = {**state(), "supercritical_efforts": {"gp": "high"}}
+    r = route("architecture", "supercritical", config, s, "p1.t1", parent_task_id=["p1", "gp"], permission_mode="default")
+    assert r["effort"] == "high"
+
 def test_default_row_inherits_parent_effort_in_any_permission_mode(config):
     s = {**state(), "supercritical_efforts": {"p": "xhigh"}}
     r = route("architecture", "supercritical", config, s, "t2", parent_task_id="p", permission_mode="default")

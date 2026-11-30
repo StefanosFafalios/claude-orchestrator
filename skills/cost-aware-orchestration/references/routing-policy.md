@@ -157,8 +157,8 @@ and raises it to the keyword floor of its goal and files (the floor wins over th
 invalid, or a single task: no split. Tasks run one after another as `<id>.<tid>` with
 `--parent-task-id <id>` (OpenRouter approvals and supercritical effort carry over), each at its own
 tier; a task that stays red, fails, blocks or pauses stops the run for the owner. One review and
-one style review at the overall tier check the whole change, by a reviewer at least as capable as
-every model that wrote code. A whole-task re-tier still never goes down from critical.
+one style review at the overall tier (or the highest task tier, when the floor raised one above it)
+check the whole change, by a reviewer at least as capable as every model that wrote code. A whole-task re-tier still never goes down from critical.
 
 ## Fallback
 

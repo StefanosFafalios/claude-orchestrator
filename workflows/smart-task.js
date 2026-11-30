@@ -245,7 +245,7 @@ function taskJob(t) {
   const type = t.type || TYPE
   return { id: t.id, route: t.tier, taskId, brief: t.brief,
     flags: ` --task-id ${q(taskId)} --headless --permission-mode ${q(ARGS.permission_mode || 'default')} --parent-task-id ${q(TASK_ID)}` +
-      (type ? ` --task-type ${q(type)}` : '') }
+      (PARENT ? ` --parent-task-id ${q(PARENT)}` : '') + (type ? ` --task-type ${q(type)}` : '') }
 }
 
 phase('Route')
@@ -414,16 +414,29 @@ let researched = false
 let SPLIT = null  // orchestrate.py plan's result when the architect's task list splits
 
 // Store the architect's reply (in `file`, written by `lines`) as a task list; anything but a split keeps one implementation.
+// The briefs' objective is the task plus any research report, joined on disk (never resent through bash()).
 async function splitPlan(file, lines = []) {
+  const [task, research, objective] = ['task.txt', 'research.md', 'objective.txt'].map(f => q(`${RUN}/${f}`))
   const r = await bash(script([
-    `mkdir -p ${q(RUN)}`, ...lines, heredoc(`${RUN}/objective.txt`, `${TASK}${context}`),
-    `${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --task-route ${ROUTE} --plan @${q(file)} --objective @${q(`${RUN}/objective.txt`)}`,
+    `mkdir -p ${q(RUN)}`, ...lines,
+    `{ cat ${task}; if [ -f ${research} ]; then printf '\n\n'; cat ${research}; fi; } > ${objective}`,
+    `${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --task-route ${ROUTE} --plan @${q(file)} --objective @${objective}`,
   ]), 'plan:split', 'Plan')
   if (r.exit_code !== 0) { log(`no split: orchestrate.py plan exited ${r.exit_code}`); return }
   const out = parseJson(r.stdout, 'plan:split')
   if (out.status !== 'split') { log(`no split: ${out.reason}`); return }
   SPLIT = out
   log(`split: ${out.tasks.map(t => `${t.id} ${t.tier}`).join(', ')}${out.notes.length ? ` (${out.notes.join('; ')})` : ''}`)
+}
+// A rerun with the same task id resumes an unfinished split plan instead of planning again.
+async function resumeSplit() {
+  const r = await bash(`${PY('orchestrate.py')} plan --task-id ${q(TASK_ID)} --next`, 'plan:resume', 'Plan')
+  const out = r.exit_code === 0 ? parseJson(r.stdout, 'plan:resume') : {}
+  if (out.status !== 'next') return false
+  SPLIT = { tasks: [], notes: [], next: out.task }
+  for (const id of out.done) taskResults.push({ id, earlier_run: true })
+  log(`resuming the split plan at ${out.task.id} (done: ${out.done.join(', ') || 'none'})`)
+  return true
 }
 const claudeSplit = p => Array.isArray(p.tasks) && p.tasks.length > 1
   ? splitPlan(`${RUN}/architect.json`, [heredoc(`${RUN}/architect.json`, JSON.stringify({ tasks: p.tasks }))]) : null
@@ -443,6 +456,7 @@ async function plan(split = false) {
   }
   if (planned || ARGS.handoff) return null
   planned = true
+  if (split && SAFE_ID.test(String(ARGS.task_id || '')) && await resumeSplit()) return null
   phase('Plan')
   const prompt = `Task (${ROUTE}): ${TASK}${context}\n\nAssess and return a minimal implementation plan.`
   if (ar.engine === 'claude') {
@@ -728,6 +742,10 @@ if (SPLIT) {
   const files = new Set()
   let next = SPLIT.next
   while (next) {
+    // plan.json is read back from disk: only a validated id and tier reach a command line.
+    if (!/^t\d{1,2}$/.test(next.id) || !['standard', 'complex', 'critical'].includes(next.tier)) {
+      return stop(`Split plan: task ${JSON.stringify(next.id)} has an invalid id or tier ${JSON.stringify(next.tier)}; check plan.json.`, [...files])
+    }
     const job = taskJob(next)
     log(`task ${next.id} (${next.tier}) starts`)
     const r = await implement(job, null)
@@ -741,6 +759,13 @@ if (SPLIT) {
     const out = n.exit_code === 0 ? parseJson(n.stdout, 'plan:next') : { status: 'failed', reason: n.stderr.slice(-300) }
     if (out.status === 'failed') return stop(`Split plan: recording ${next.id} failed (${out.reason}).`, [...files])
     next = out.status === 'next' ? out.task : null
+    if (out.status === 'complete') {
+      for (const m of out.implementation_models) writers.add(m)  // includes an earlier run's tasks
+      if (ROUTES.indexOf(out.top_tier) > ROUTES.indexOf(ROUTE)) {
+        log(`review at ${out.top_tier}: a task was floored above ${ROUTE}`)
+        ROUTE = out.top_tier
+      }
+    }
   }
   result = { ...result, files_changed: [...files], summary: `Tasks ${taskResults.map(t => t.id).join(', ')} done; last: ${result.summary || ''}` }
 } else {

@@ -890,3 +890,63 @@ def test_one_task_plan_runs_as_today(repo, write_config):
     write_config({"engines": {"codex": False}})
     out = run(repo, split_scenario(plan=dict(PLAN, tasks=SPLIT["tasks"][:1]), **{"implement:claude": [DONE]}))
     assert labels(out["calls"]).count("implement:claude") == 1 and out["result"]["tasks"] == []
+
+
+def test_split_tasks_keep_the_workflow_parent(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    scenario = split_scenario()
+    scenario["args"]["parent_task_id"] = "gp"
+    out = run(repo, scenario)
+    steps = [c["command"] for c in out["calls"] if c["kind"] == "bash" and "--task-id" in c["command"] and ".t1'" in c["command"]]
+    assert steps and all("--parent-task-id 'gp'" in c and "--parent-task-id '" + out["result"]["task_id"] + "'" in c for c in steps
+                         if "orchestrate.py' step" in c or "route_engine.py" in c)
+
+
+def test_rerun_with_the_same_task_id_resumes_the_split_plan(repo, write_config):
+    write_config({"engines": {"codex": False}, "commands": {"test": "false"}})
+    first = split_scenario(**{"implement:claude": [DONE, DONE]})
+    first["args"]["task_id"] = "resume-me"
+    run(repo, first)  # t1 stays red: stops, t1 pending
+    write_config({"engines": {"codex": False}, "commands": {"test": "true"}})
+    second = split_scenario()
+    second["args"]["task_id"] = "resume-me"
+    out = run(repo, second)
+    impl = [c for c in out["calls"] if c["label"] == "implement:claude"]
+    assert "plan" not in labels(out["calls"])  # no second architect call
+    assert ".t1/" in impl[0]["prompt"] and ".t2/" in impl[1]["prompt"]
+    assert labels(out["calls"]).count("review:claude") == 1
+    saved = json.loads((repo / ".claude/orchestrator/runs/resume-me/plan.json").read_text())
+    assert [t["status"] for t in saved["tasks"]] == ["done", "done"]
+
+
+def test_a_tampered_plan_task_stops_before_any_command(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    root = repo / ".claude/orchestrator/runs/tamper"
+    (root / "tasks").mkdir(parents=True)
+    (root / "tasks/t1.md").write_text("x")
+    task = {"id": "t1", "sub_task_id": "tamper.t1", "goal": "g", "tier": "standard; touch injected", "type": None,
+            "files": [], "depends_on": [], "acceptance": "", "status": "pending", "models": []}
+    (root / "plan.json").write_text(json.dumps({"parent": "tamper", "route": "complex", "objective": "", "notes": [],
+                                                "tasks": [task]}))
+    scenario = split_scenario()
+    scenario["args"]["task_id"] = "tamper"
+    out = run(repo, scenario)
+    assert "implement:claude" not in labels(out["calls"]) and out["result"]["requires_human_review"]
+    assert not (repo / "injected").exists()
+
+
+def test_split_objective_is_built_on_disk_not_resent(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    out = run(repo, split_scenario(scout={"files": [], "impact": "SCOUTMARK"}))
+    [split] = [c for c in out["calls"] if c["label"] == "plan:split"]
+    assert "SCOUTMARK" not in split["command"]
+    brief = next((repo / ".claude/orchestrator/runs").glob("*/tasks/t1.md")).read_text()
+    assert "rework the scheduler and rename the helper" in brief
+
+
+def test_review_runs_at_a_floored_task_tier_above_the_route(repo, write_config):
+    write_config({"engines": {"codex": False}})
+    tasks = [dict(SPLIT["tasks"][0], goal="store the password hash"), SPLIT["tasks"][1]]
+    out = run(repo, split_scenario(plan=dict(PLAN, tasks=tasks)))
+    reviews = [line for line in route_commands(out) if "--role review" in line]
+    assert out["result"]["route"] == "critical" and "--task-route critical" in reviews[-1]

@@ -53,6 +53,8 @@ def test_tasks_json_inside_prose_last_one_wins(repo):
     ({"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], depends_on=["t3"])]}, "depends_on"),
     ({"tasks": [dict(TWO["tasks"][0], files=["../x.py"]), TWO["tasks"][1]]}, "file"),
     ({"tasks": [dict(TWO["tasks"][0], files=["/etc/passwd"]), TWO["tasks"][1]]}, "file"),
+    ({"tasks": [dict(TWO["tasks"][0], files=["..\\x.py"]), TWO["tasks"][1]]}, "file"),
+    ({"tasks": [dict(TWO["tasks"][0], files=["~/x.py"]), TWO["tasks"][1]]}, "file"),
     ({"tasks": [TWO["tasks"][0], dict(TWO["tasks"][1], id="t1")]}, "id"),
     ({"tasks": [dict(TWO["tasks"][0], tier="trivial"), TWO["tasks"][1]]}, "tier"),
     ({"tasks": [dict(TWO["tasks"][0], id=f"t{i}") for i in range(9)]}, "at most 8"),
@@ -148,3 +150,23 @@ def test_largest_valid_plan_keeps_tasks_and_a_whole_brief_path(repo, monkeypatch
     out = plan(repo, {"tasks": tasks}, task_id="a-long-parent-task-id-for-the-scheduler-0123456789")
     assert out["status"] == "split" and len(out["tasks"]) == 8
     assert Path(out["next"]["brief"]).exists()
+
+
+def test_done_before_its_dependencies_fails(repo):
+    plan(repo, TWO)
+    assert nxt("--done", "t2")["status"] == "failed"
+    assert nxt()["task"]["id"] == "t1"
+
+
+def test_files_and_models_are_redacted(repo):
+    secret = "sk-or-v1-" + "a" * 40
+    plan(repo, {"tasks": [dict(TWO["tasks"][0], files=[f"keys/{secret}.py"]), TWO["tasks"][1]]})
+    nxt("--done", "t1", "--model", secret)
+    root = repo / ".claude/orchestrator/runs/P1"
+    assert secret not in (root / "plan.json").read_text() and secret not in (root / "tasks/t1.md").read_text()
+
+
+def test_complete_names_the_highest_task_tier(repo):
+    plan(repo, {"tasks": [dict(TWO["tasks"][0], goal="store the password hash"), TWO["tasks"][1]]})
+    nxt("--done", "t1")
+    assert nxt("--done", "t2")["top_tier"] == "critical"
