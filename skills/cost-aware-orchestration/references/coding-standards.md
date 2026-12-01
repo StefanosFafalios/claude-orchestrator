@@ -15,6 +15,19 @@ These apply to every engine and agent the orchestrator dispatches. A project's o
 - Run the project's configured test/lint/typecheck commands for what changed; do not
   invent mandatory tools the project does not use.
 
+## Keeping docs current
+
+- A code change and the doc update it needs ship together; code whose docs are stale is not
+  ready for review.
+- Edit the sentence or table row that went stale. No dated notes, change history or TODOs: a
+  fact is either written down or removed.
+- Derive counts and lists (files, enum members, config keys, tests) from the code again; never
+  adjust them from memory.
+- A doc found stale while working on a task is fixed in that task's change, whoever made it stale.
+- When a file is added, moved, renamed or deleted, fix every doc that names it in the same change.
+- Never touch a doc only to silence the docs check; when a listed doc needs nothing, say
+  "verified unchanged".
+
 ## Commits and pull requests
 
 - Commit, push or open PRs only when the user asks.

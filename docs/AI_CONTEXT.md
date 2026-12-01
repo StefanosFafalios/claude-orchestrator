@@ -62,7 +62,9 @@ that name or own a changed code file (`## Doc ownership` tables, `Written from` 
 code no doc covers. The `Stop` hook `hooks/scripts/docs_sync_stop.py` runs it after every turn (`docs_sync.stop_hook`:
 `block` by default, `report`, `off`): a dead path this change caused blocks up to three times, each doc to review
 once per session; its state lives in `.claude/orchestrator/docs-sync/`. It sees only the working tree, so after
-a merge, pull or rebase run `docs_check.py report --since ORIG_HEAD`.
+a merge, pull or rebase run `docs_check.py report --since ORIG_HEAD`. The docs passes (`/smart-task`'s docs phase,
+the session's docs step and `/cost-aware-orchestrator:docs-sync`) write that report to a file and point `doc-updater`
+at it; `doc-updater` returns `verified` docs and the `user_docs` (README-type) it never edits.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run
@@ -150,6 +152,19 @@ These rules apply to every agent.
 - Never force-push, rewrite published history or bypass hooks (`--no-verify`) unless
   the owner explicitly asks.
 - Bump `version` in `.claude-plugin/plugin.json` for user-visible plugin changes.
+
+## Keeping docs current
+
+- A code change and the doc update it needs ship together; code whose docs are stale is not
+  ready for review.
+- Edit the sentence or table row that went stale. No dated notes, change history or TODOs: a
+  fact is either written down or removed.
+- Derive counts and lists (files, enum members, config keys, tests) from the code again; never
+  adjust them from memory.
+- A doc found stale while working on a task is fixed in that task's change, whoever made it stale.
+- When a file is added, moved, renamed or deleted, fix every doc that names it in the same change.
+- Never touch a doc only to silence the docs check; when a listed doc needs nothing, say
+  "verified unchanged".
 
 ## Doc ownership
 

@@ -173,6 +173,7 @@ Add the runtime state to the project's `.gitignore`:
 /cost-aware-orchestrator:setup
 /cost-aware-orchestrator:smart-task Implement retry handling for webhook failures and update tests
 /cost-aware-orchestrator:engine-status
+/cost-aware-orchestrator:docs-sync          # or --since ORIG_HEAD after a pull
 /cost-aware-orchestrator:session-usage
 /cost-aware-orchestrator:reset-engine-state
 /cost-aware-orchestrator:openrouter on    # or off; needs OPENROUTER_API_KEY to take effect
@@ -243,8 +244,9 @@ that wrote none of the code.
 
 **Doc updates.** Once a nontrivial task passes its tests and review, a cheap `doc-updater`
 pass checks whether the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`, `AGENTS.md`,
-project skills and agents) still describe the code, and makes the smallest fix if not. It
-never touches the README, other docs, code or config, and never commits.
+`docs/agents/` docs, project skills and agents) still describe the code, and makes the smallest
+fix if not. It never touches the README, other docs, code or config (it lists README-type docs
+that may need you as `user_docs`), and never commits.
 
 **Docs sync check.** A `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
 the working tree with the last commit and blocks the turn when the change left an instruction
@@ -256,7 +258,9 @@ without instruction docs, without git, or with `"automatic": false` are never bl
 `"docs_sync": {"stop_hook": "report"}` for notices only, or `"off"`. Other `docs_sync` keys:
 `docs` and `ref_docs` (extra doc globs), `roots` (directories docs cite paths from),
 `allow_missing`, `ignore`, `uncovered_ignore` and `generic_basenames`. After pulling or merging
-other people's commits, run `python3 <plugin>/scripts/docs_check.py report --since ORIG_HEAD`.
+other people's commits, run `/cost-aware-orchestrator:docs-sync --since ORIG_HEAD`. Every docs pass
+(`/smart-task`, the session's last step, `/docs-sync`) starts from this report; `doc-updater` lists the
+docs it verified unchanged and the README-type docs it leaves to you (`user_docs`).
 
 When an engine is constrained (near limit or limited), its work goes to another usable
 engine at the equivalent tier. Critical implementation lists only the strongest

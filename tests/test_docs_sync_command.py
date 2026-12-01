@@ -1,0 +1,59 @@
+"""Text checks for the docs-sync command, the session docs step, setup and the shipped doc rules."""
+
+import re
+
+from conftest import ROOT
+
+COMMAND = ROOT / "commands" / "docs-sync.md"
+SKILL = ROOT / "skills" / "cost-aware-orchestration" / "SKILL.md"
+
+
+def test_command_runs_the_report_then_the_docs_step():
+    text = COMMAND.read_text()
+    front = text.split("---\n", 2)[1]
+    assert "description:" in front and "allowed-tools:" in front
+    for needle in ('scripts/docs_check.py" report', "--since", ".claude/orchestrator/docs-sync/report.json",
+                   "--role docs", "verified unchanged", "needs a human"):
+        assert needle in text, needle
+
+
+def test_session_docs_step_passes_the_report_path():
+    step = re.search(r"^16\. .*?(?=^\S|\Z)", SKILL.read_text(), re.M | re.S).group(0)
+    assert 'docs_check.py" report >' in step and "docs-report.json" in step
+
+
+def test_setup_offers_the_docs_sync_config():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ("docs_sync", "stop_hook", '"report"', '"off"', "allow_missing", 'docs_check.py" report'):
+        assert needle in text, needle
+
+
+def doc_rules(path):
+    section = re.search(r"^## Keeping docs current\n(.*?)(?=^## |\Z)", path.read_text(), re.M | re.S)
+    assert section, path
+    return [line for line in section.group(1).splitlines() if line.startswith("- ") or line.startswith("  ")]
+
+
+def test_doc_rules_match():
+    shipped = doc_rules(ROOT / "skills" / "cost-aware-orchestration" / "references" / "coding-standards.md")
+    assert shipped and shipped == doc_rules(ROOT / "docs" / "AI_CONTEXT.md")
+
+
+def test_command_and_session_handle_every_step_status():
+    text = COMMAND.read_text()
+    assert "blocked" in text and "out of scope" in text and "$(" not in text
+    step = re.search(r"^16\. .*?(?=^\S|\Z)", SKILL.read_text(), re.M | re.S).group(0)
+    assert "mkdir -p" in step
+
+
+def test_readme_doc_updates_mention_docs_agents():
+    assert "docs/agents/" in (ROOT / "README.md").read_text().split("**Doc updates.**", 1)[1].split("\n\n", 1)[0]
+
+
+def test_review_round_two_wording():
+    step = re.search(r"^16\. .*?(?=^\S|\Z)", SKILL.read_text(), re.M | re.S).group(0)
+    assert "never paste" in step and "rm -f" in step
+    rules = (ROOT / "agents" / "doc-updater.md").read_text()
+    assert "a dead path in any other doc" in rules
+    text = COMMAND.read_text()
+    assert "`failed`" in text and "date -u +%Y%m%d%H%M%S" in text and "starts with a letter or digit" in text

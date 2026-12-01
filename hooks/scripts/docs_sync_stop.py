@@ -27,9 +27,9 @@ SAFE_SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MAX_DEAD_BLOCKS = 3
 MAX_LINES = 20
 STATE_DAYS = 7
-DOCS_MESSAGE = ("Docs sync required: the changed code is described in these docs. Have the `doc-updater` agent "
-                "update what the change made stale, then state which docs were updated and which were verified "
-                "unchanged. This list blocks once.")
+DOCS_MESSAGE = ("Docs sync required: the changed code is described in these docs. Run "
+                "`/cost-aware-orchestrator:docs-sync`, or dispatch the cheap `doc-updater` agent on the docs below, to "
+                "update what the change made stale, then state which docs were updated and which were verified unchanged. This list blocks once.")
 DEAD_MESSAGE = ("Docs sync required: these docs cite paths that no longer exist. Correct each path to the file's "
                 "new location, or restore the file if it was removed by mistake.")
 

@@ -231,6 +231,24 @@ def test_out_of_scope_docs_edit_needs_human_review(repo, write_config, monkeypat
     assert result["requires_human_review"] is True
 
 
+def doc_updater_rules():
+    return (ROOT / "agents" / "doc-updater.md").read_text().split("---\n", 2)[2].split("\n## Reporting")[0].strip()
+
+
+def test_doc_updater_works_from_the_report():
+    rules = doc_updater_rules()
+    for text in ("docs-sync report", "docs_to_review", "dead_paths", '"verified"', '"user_docs"', "docs/agents/"):
+        assert text in rules, text
+
+
+def test_docs_agents_edit_is_in_scope():
+    import re
+    source = (ROOT / "workflows" / "smart-task.js").read_text()
+    scope = re.compile(re.search(r"^const DOC_SCOPE = /(.*)/$", source, re.M).group(1))
+    assert scope.search("docs/agents/rules/sql.md") and scope.search("pkg/AI_CONTEXT.md")
+    assert not scope.search("app.py") and not scope.search("docs/guide.md")
+
+
 def test_doc_updater_usage_limit_on_openrouter_marks_it_and_the_task_continues(repo, write_config, monkeypatch, fake_openrouter):
     fake_openrouter.key_data["limit_remaining"] = 0  # the runner refuses with exit 42
     openrouter_docs(write_config, monkeypatch)
@@ -1014,3 +1032,47 @@ def test_an_earlier_runs_research_is_not_added_to_the_briefs(repo, write_config)
     scenario["args"]["task_id"] = "stale"
     run(repo, scenario)
     assert "STALEMARK" not in (run_dir / "tasks/t1.md").read_text()
+
+
+def stale_agents_doc(repo, monkeypatch):
+    for key, value in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}.items():
+        monkeypatch.setenv(key, value)
+    (repo / "AGENTS.md").write_text("The parser lives in `app.py`.\n")
+    (repo / "app.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "AGENTS.md", "app.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "c"], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 2\n")
+
+
+VERIFIED = {"changed": False, "files": [], "verified": ["AGENTS.md"], "user_docs": ["README.md"], "reason": "x"}
+
+
+def test_docs_pass_starts_from_the_docs_check_report(repo, write_config, monkeypatch):
+    write_config({"engines": {"codex": False}})
+    stale_agents_doc(repo, monkeypatch)
+    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=VERIFIED)})
+    [docs] = [c for c in out["calls"] if c["label"] == "docs"]
+    assert "docs-report.json" in docs["prompt"]
+    report = json.loads((repo / ".claude/orchestrator/runs" / out["result"]["task_id"] / "docs-report.json").read_text())
+    assert {"doc": "AGENTS.md", "path": "app.py", "why": "names"} in report["docs_to_review"]
+    assert out["result"]["docs"] == {"engine": "claude", "changed": False, "files": [],
+                                     "verified": ["AGENTS.md"], "user_docs": ["README.md"]}
+
+
+def test_docs_pass_without_a_report_still_runs(repo, write_config, monkeypatch):
+    write_config({"engines": {"codex": False}, "docs_sync": {"stop_hook": "loud"}})
+    stale_agents_doc(repo, monkeypatch)
+    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    [docs] = [c for c in out["calls"] if c["label"] == "docs"]
+    assert "docs-report.json" not in docs["prompt"]
+    assert any("docs report unavailable" in line for line in out["logs"])
+
+
+def test_docs_report_helper_failure_does_not_lose_the_task(repo, write_config, monkeypatch):
+    write_config({"engines": {"codex": False}})
+    stale_agents_doc(repo, monkeypatch)
+    out = run(repo, {"task": "add unit tests for parser", "fail_bash": ["docs:report"],
+                     "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    assert out["result"]["docs"]["engine"] == "claude"
+    assert any("docs report unavailable" in line for line in out["logs"])

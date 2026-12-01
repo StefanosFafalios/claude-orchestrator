@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 import orchestrate
+from conftest import ROOT
 from engine_state import load_state, now_iso
 
 CODEX_ROW = {"routing": {"implementation": {"standard": {"models": ["gpt-6.1-terra"], "effort": "medium"}}}}
@@ -369,3 +370,22 @@ def test_unavailable_cause_outside_the_wrapper_contract_is_not_stored(repo, writ
     out = step(repo, "--no-tests")
     assert out["fallback_events"][0]["reason"] == "codex unavailable (unavailable)"
     assert "forged" not in json.dumps(load_state())
+
+
+def doc_updater_rules():
+    return (ROOT / "agents" / "doc-updater.md").read_text().split("---\n", 2)[2].split("\n## Reporting")[0].strip()
+
+
+def test_external_docs_step_gets_the_doc_updater_rules(repo, write_config):
+    write_config({"routing": {"docs": {"standard": {"models": ["gpt-6.1-terra"], "effort": "low"}}}})
+    out = step(repo, role="docs")
+    prompt = Path(out["log_dir"], "prompt.md").read_text()
+    assert out["engine"] == "codex" and doc_updater_rules() in prompt and "add a parser" in prompt
+    assert prompt.count("Check whether the finished task changed behavior") == 1
+
+
+def test_docs_rules_are_not_added_twice(repo, write_config):
+    write_config({"routing": {"docs": {"standard": {"models": ["gpt-6.1-terra"], "effort": "low"}}}})
+    (repo / "brief.txt").write_text(doc_updater_rules() + "\n\nadd a parser")
+    out = step(repo, role="docs")
+    assert Path(out["log_dir"], "prompt.md").read_text().count("Check whether the finished task changed behavior") == 1

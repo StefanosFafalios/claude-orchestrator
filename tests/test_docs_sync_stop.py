@@ -163,3 +163,12 @@ def test_state_directory_ignores_itself(git_repo):  # noqa: F811
     status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=git_repo,
                             capture_output=True, text=True, check=True).stdout
     assert "docs-sync" not in status
+
+
+def test_block_message_names_the_command():
+    assert "/cost-aware-orchestrator:docs-sync" in docs_sync_stop.DOCS_MESSAGE
+    assert docs_sync_stop.DOCS_MESSAGE.endswith("This list blocks once.")
+
+
+def test_block_message_keeps_the_agent_fallback():
+    assert "doc-updater" in docs_sync_stop.DOCS_MESSAGE

@@ -189,6 +189,8 @@ const DOCS_SCHEMA = {
   properties: {
     changed: { type: 'boolean' },
     files: { type: 'array', items: { type: 'string' } },
+    verified: { type: 'array', items: { type: 'string' } },
+    user_docs: { type: 'array', items: { type: 'string' } },
     reason: { type: 'string' },
   },
 }
@@ -197,20 +199,23 @@ const DOC_RULES = `Check whether the finished task changed behavior, commands, p
 
 Scope (edit only these):
 - \`docs/AI_CONTEXT.md\` and any nested \`AI_CONTEXT.md\`, \`CLAUDE.md\`, \`AGENTS.md\`
+- \`docs/agents/**/*.md\`
 - \`.claude/skills/**/SKILL.md\` and \`.claude/agents/*.md\`
 - when the project is the cost-aware-orchestrator plugin itself (\`.claude-plugin/plugin.json\`), also its \`skills/\`, \`agents/\` and \`commands/\` docs
 
+When the brief names a docs-sync report (JSON from \`docs_check.py report\`), start from it. For each \`docs_to_review\` entry, update what the change made stale in that doc, or count the doc as verified unchanged. Correct each \`dead_paths\` entry in a doc within the scope to the file's new location; if the file was deleted, say so in \`reason\`; a dead path in any other doc goes to \`user_docs\`. A listed doc outside the scope (README and other user-facing docs) is never edited: list it in \`user_docs\`.
+
 Rules:
 - When \`CLAUDE.md\` or \`AGENTS.md\` only points to a shared \`AI_CONTEXT.md\` (the \`sync_instructions.py\` layout), edit the shared file; never turn a pointer back into a copy.
-- Never edit user-facing docs (README, CHANGELOG, other files under \`docs/\`), code, tests or config.
+- Never edit user-facing docs (README, CHANGELOG, files under \`docs/\` other than \`docs/agents/**\`), code, tests or config.
 - Describe only what the diff shows; never invent behavior.
 - Use Bash only to read: \`git diff\`, \`git log\`, \`git status\`.
 - Never commit.
 
-Return JSON: \`{"changed": true|false, "files": [edited paths], "reason": "one line"}\`.`
+Return JSON: \`{"changed": true|false, "files": [edited paths], "verified": [docs checked and left unchanged], "user_docs": [user-facing docs that may need a human], "reason": "one line"}\`.`
 // The scope above as paths. ponytail: plugin skill/agent/command docs count in any project (the workflow
 // cannot see whether the project is the plugin); check .claude-plugin/plugin.json if that matters.
-const DOC_SCOPE = /(^|\/)(AI_CONTEXT|CLAUDE|AGENTS)\.md$|^\.claude\/(skills\/.+\/SKILL|agents\/[^/]+)\.md$|^(skills|agents|commands)\/.+\.md$/
+const DOC_SCOPE = /(^|\/)(AI_CONTEXT|CLAUDE|AGENTS)\.md$|^docs\/agents\/.+\.md$|^\.claude\/(skills\/.+\/SKILL|agents\/[^/]+)\.md$|^(skills|agents|commands)\/.+\.md$/
 
 // ---------------------------------------------------------------------------
 phase('Classify')
@@ -917,10 +922,23 @@ if (records.length) await bash(records.join(' && '), 'record-result', 'Finalize'
 // Docs: once the work passed tests and review, a cheap pass keeps the AI instruction docs current.
 let docs = { engine: 'none', changed: false, files: [] }
 
+// The docs pass's lists, when it returns them: what it checked and left alone, and README-type docs for a human.
+const docsLists = d => Object.fromEntries(['verified', 'user_docs']
+  .filter(k => d && Array.isArray(d[k]) && d[k].length).map(k => [k, d[k].map(String)]))
+
 async function docsPass() {
   const changed = result.files_changed || []
-  const brief = `Task (${ROUTE}): ${TASK}\nSummary: ${result.summary}\nFiles changed: ${changed.join(', ')}\n` +
+  let brief = `Task (${ROUTE}): ${TASK}\nSummary: ${result.summary}\nFiles changed: ${changed.join(', ')}\n` +
     'The changes are uncommitted: read them with git diff HEAD and git status.'
+  // The deterministic report names the docs to check; it stays on disk, never relayed through bash().
+  const reportPath = `${RUN}/docs-report.json`
+  let rep = { exit_code: 'helper failed' }
+  try {  // optional: a helper hiccup here must not lose a task whose work, tests and review already passed
+    rep = await bash(`mkdir -p ${q(RUN)}; ${PY('docs_check.py')} report > ${q(reportPath)}; code=$?; ` +
+      `[ $code -le 1 ] || rm -f ${q(reportPath)}; exit $code`, 'docs:report', 'Docs')
+  } catch (e) { /* logged below as unavailable */ }
+  if (rep.exit_code === 0 || rep.exit_code === 1) brief += `\nStart from the docs-sync report at ${reportPath}.`
+  else log(`docs report unavailable (exit ${rep.exit_code}); doc-updater checks without it`)
   const dr = await routeRole('docs', [], 'Docs')
   if (dr.engine === 'none' || dr.scope === 'single_atomic_task' || dr.requires_human_review) {
     log(`docs skipped: ${dr.engine === 'none' ? dr.reason : `${dr.engine} is constrained`}`)
@@ -939,7 +957,7 @@ async function docsPass() {
       try { d = parseJson(s.answer, 'docs') } catch (e) { /* no JSON: fall back to the files it changed */ }
       const touched = s.files_changed || []
       const files = d && Array.isArray(d.files) ? d.files : touched
-      docs = { engine: s.engine, changed: d ? Boolean(d.changed) : files.length > 0, files }
+      docs = { engine: s.engine, changed: d ? Boolean(d.changed) : files.length > 0, files, ...docsLists(d) }
       // The scope is enforced only by the prompt and the docs pass runs after review: any reported or
       // changed file outside it needs a human.
       const outside = [...new Set([...files, ...touched])].map(f => String(f).replace(/^\.\//, '')).filter(f => !DOC_SCOPE.test(f))
@@ -956,7 +974,7 @@ async function docsPass() {
   const d = await agent(brief, {
     agentType: `${PLUGIN}:doc-updater`, label: 'docs', phase: 'Docs', schema: DOCS_SCHEMA, model: tier.model, effort: tier.effort,
   })
-  if (d) docs = { engine: 'claude', changed: Boolean(d.changed), files: d.files || [] }
+  if (d) docs = { engine: 'claude', changed: Boolean(d.changed), files: d.files || [], ...docsLists(d) }
   else log('doc updater failed; docs unchecked')
 }
 

@@ -76,9 +76,17 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    7. On yes, write `engines.openrouter: true` and `openrouter.budget` (`yearly_usd`,
       `monthly_usd`, `weekly_usd`, `daily_usd`) into the project config.
 
-7. **Git hygiene**: if the project is a git repository and `.gitignore` lacks them, offer
+7. **Docs sync**: in a git repository, say that the docs sync Stop hook is on: after each turn
+   it blocks once per stale instruction doc, and up to three times for a dead path the change
+   caused. Offer `"docs_sync": {"stop_hook": "report"}` (notices only) or `"off"`. Run
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report` and show its `dead_paths`; for
+   older ones (`related: false`) that point at generated or external files, offer
+   `docs_sync.allow_missing` globs, or `docs_sync.roots` when the docs cite paths relative to a
+   subdirectory. Write only what the user confirms.
+
+8. **Git hygiene**: if the project is a git repository and `.gitignore` lacks them, offer
    to add `.claude/engine-state.json` and `.claude/orchestrator/`.
 
-8. Finish with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine_state.py" status --check-login` and a
+9. Finish with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine_state.py" status --check-login` and a
    summary: which engines are ready, whether usage tracking is active for each, and
    which config values are still empty.
