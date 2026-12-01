@@ -29,9 +29,22 @@ def _frontmatter(text: str):
 
 
 def _body(text: str) -> str:
-    front = _frontmatter(text)
-    return text.strip() if not front and front != [] or not text.startswith("---") else \
-        "\n".join(text.splitlines()[len(front) + 2:]).strip()
+    front, lines = _frontmatter(text), text.splitlines()
+    if front is None or not lines or lines[0].strip() != "---":
+        return text.strip()
+    return "\n".join(lines[len(front) + 2:]).strip()
+
+
+def _split(value: str) -> list:
+    """Split on commas outside ``{...}`` groups, so ``*.{ts,tsx}`` stays one glob."""
+    parts, depth, current = [], 0, ""
+    for ch in value:
+        if ch == "," and depth == 0:
+            parts, current = parts + [current], ""
+            continue
+        depth += (ch == "{") - (ch == "}")
+        current += ch
+    return parts + [current]
 
 
 def _unquote(value: str) -> str:
@@ -50,9 +63,9 @@ def rule_globs(path: Path) -> list | None:
             continue
         value = line[len("paths:"):].strip()
         if value.startswith("[") and value.endswith("]"):
-            globs = [_unquote(v) for v in value[1:-1].split(",")]
+            globs = [_unquote(v) for v in _split(value[1:-1])]
         elif value:
-            globs = [_unquote(v) for v in _unquote(value).split(",")]
+            globs = [_unquote(v) for v in _split(_unquote(value))]
         else:
             globs = []
             for item in front[i + 1:]:

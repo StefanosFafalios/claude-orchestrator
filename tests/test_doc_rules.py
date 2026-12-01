@@ -93,3 +93,16 @@ def test_links_out_of_the_root_are_skipped(tmp_path):
     (root / "sub").symlink_to(outside)
     assert doc_rules.matching(root, ["sub/a.py"]) == {"rules": [], "contexts": []}
     assert doc_rules.section(root, ["sub/a.py"]) == ""
+
+
+def test_brace_globs_in_inline_and_scalar_paths(tmp_path):
+    for value in ('["src/**/*.{ts,tsx}", "b/*"]', "src/**/*.{ts,tsx}, b/*", '"src/**/*.{ts,tsx}"'):
+        path = tmp_path / "r.md"
+        path.write_text(f"---\npaths: {value}\n---\nbody\n")
+        assert doc_rules.rule_globs(path)[0] == "src/**/*.{ts,tsx}", value
+
+
+def test_body_keeps_a_dashed_first_line():
+    assert doc_rules._body("--- title\nreal text\n") == "--- title\nreal text"
+    assert doc_rules._body("---\npaths: x\n---\nbody\n") == "body"
+    assert doc_rules._body("---\n---\nbody\n") == "body"

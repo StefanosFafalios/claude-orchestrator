@@ -202,9 +202,9 @@ def plan(root: Path, kinds=None) -> list:
     kinds, actions = set(kinds or KINDS), []
     for rel, owners in MANAGED.items():
         path = root / rel
-        if not os.path.lexists(path) or not kinds & set(owners):
+        if not kinds & set(owners):
             continue
-        try:
+        try:  # resolve() also follows a linked parent such as .claude when the folder does not exist yet
             outside = path.is_symlink()
             path.resolve().relative_to(root.resolve())
         except (OSError, ValueError):

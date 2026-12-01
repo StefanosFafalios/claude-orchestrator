@@ -215,3 +215,15 @@ def test_kind_filter_limits_the_plan(tmp_path, capsys):
     assert [a["kind"] for a in agent_files.plan(tmp_path, kinds={"agent"})] == ["agent"]
     assert agent_files.main(["--root", str(tmp_path), "--apply", "--kind", "agent"]) == 0
     assert (tmp_path / ".codex/agents/r.toml").exists() and not os.path.lexists(tmp_path / ".claude/rules/a.md")
+
+
+def test_linked_parent_folder_is_a_conflict(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    root = tmp_path / "root"
+    _write(root, "docs/agents/rules/a.md", "A\n")
+    (root / ".claude").symlink_to(shared)
+    plan = agent_files.plan(root)
+    assert ("conflict", ".claude/rules") in [(a["action"], a["source"]) for a in plan]
+    agent_files.apply(root, plan)
+    assert list(shared.iterdir()) == []
