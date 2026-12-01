@@ -49,6 +49,51 @@
   "decider": {
     "min_confidence": 0.9
   },
+  "docs_sync": {
+    "stop_hook": "block",
+    "docs": [],
+    "ref_docs": [],
+    "roots": [],
+    "allow_missing": [],
+    "ignore": [
+      "*.lock",
+      "package-lock.json",
+      "CHANGELOG*",
+      ".claude/orchestrator/*",
+      ".claude/engine-state.json",
+      ".claude/orchestrator.config.json"
+    ],
+    "uncovered_ignore": [
+      "tests/*",
+      "test/*",
+      "*/test_*",
+      "test_*",
+      "*_test.*",
+      "*.spec.*",
+      "*/migrations/*",
+      "*.lock",
+      "package-lock.json"
+    ],
+    "generic_basenames": [
+      "__init__",
+      "__main__",
+      "index",
+      "main",
+      "utils",
+      "util",
+      "helpers",
+      "common",
+      "types",
+      "constants",
+      "config",
+      "settings",
+      "models",
+      "README",
+      "setup",
+      "conftest",
+      "test"
+    ]
+  },
   "balance": {
     "mode": "adaptive",
     "routes": [

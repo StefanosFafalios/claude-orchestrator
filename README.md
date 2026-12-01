@@ -246,6 +246,18 @@ pass checks whether the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`, `AGEN
 project skills and agents) still describe the code, and makes the smallest fix if not. It
 never touches the README, other docs, code or config, and never commits.
 
+**Docs sync check.** A `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
+the working tree with the last commit and blocks the turn when the change left an instruction
+doc stale: a doc citing a path this change removed (up to three times, then it hands over to
+you), or a doc that names or owns a changed file (once per doc per session). Older dead paths
+in untouched docs get a one-line notice. A doc owns files through a `## Doc ownership` table
+(`` | `glob` | AD or M | `doc`, ... | ``) or a `Written from` line naming its sources. Projects
+without instruction docs, without git, or with `"automatic": false` are never blocked. Set
+`"docs_sync": {"stop_hook": "report"}` for notices only, or `"off"`. Other `docs_sync` keys:
+`docs` and `ref_docs` (extra doc globs), `roots` (directories docs cite paths from),
+`allow_missing`, `ignore`, `uncovered_ignore` and `generic_basenames`. After pulling or merging
+other people's commits, run `python3 <plugin>/scripts/docs_check.py report --since ORIG_HEAD`.
+
 When an engine is constrained (near limit or limited), its work goes to another usable
 engine at the equivalent tier. Critical implementation lists only the strongest
 implementing model, so it moves only to an engine that serves that same model (OpenRouter
