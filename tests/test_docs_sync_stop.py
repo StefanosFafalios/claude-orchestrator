@@ -1,0 +1,157 @@
+"""The docs sync Stop hook: what blocks, how often, and when it stays silent."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import docs_sync_stop
+from conftest import ROOT
+from test_docs_check import commit, git_repo, write  # noqa: F401 - git_repo is a fixture
+from test_hooks import FORWARDED
+
+FRESH = {"seen_docs": [], "dead": {}, "dead_noticed": False}
+
+
+def result(dead=(), docs=()):
+    return {"dead_paths": [{"doc": d, "path": p, "related": r} for d, p, r in dead],
+            "docs_to_review": [{"doc": d, "path": p, "why": "names"} for d, p in docs]}
+
+
+def test_related_dead_path_blocks_three_times_then_stays_silent():
+    r, state, outs = result(dead=[("AGENTS.md", "a/b.py", True)]), FRESH, []
+    for _ in range(4):
+        out, state = docs_sync_stop.decide(r, state, "block")
+        outs.append(out)
+    assert [o and o.get("decision") for o in outs] == ["block", "block", "block", None]
+    assert "stop blocking" in outs[2]["reason"] and "stop blocking" not in outs[1]["reason"]
+    assert "  AGENTS.md  <-  dead path a/b.py" in outs[0]["reason"]
+
+
+def test_fixed_dead_path_is_dropped_from_state():
+    _, state = docs_sync_stop.decide(result(dead=[("AGENTS.md", "a/b.py", True)]), FRESH, "block")
+    _, state = docs_sync_stop.decide(result(), state, "block")
+    assert state["dead"] == {}
+
+
+def test_unrelated_dead_paths_notice_once():
+    r = result(dead=[("AGENTS.md", "a/b.py", False), ("AGENTS.md", "c/d.py", False)])
+    out, state = docs_sync_stop.decide(r, FRESH, "block")
+    assert set(out) == {"systemMessage"} and "2" in out["systemMessage"]
+    assert docs_sync_stop.decide(r, state, "block")[0] is None
+
+
+def test_docs_to_review_block_once_per_doc():
+    r = result(docs=[("docs/AI_CONTEXT.md", "scripts/a.py")])
+    out, state = docs_sync_stop.decide(r, FRESH, "block")
+    assert out["decision"] == "block" and out["reason"].startswith("Docs sync required:")
+    assert "  docs/AI_CONTEXT.md  <-  names scripts/a.py" in out["reason"]
+    assert docs_sync_stop.decide(r, state, "block")[0] is None
+    r2 = result(docs=[("docs/AI_CONTEXT.md", "scripts/a.py"), ("AGENTS.md", "scripts/a.py")])
+    out, _ = docs_sync_stop.decide(r2, state, "block")
+    assert out["decision"] == "block" and "AGENTS.md" in out["reason"] and "AI_CONTEXT" not in out["reason"]
+
+
+def test_dead_paths_take_priority():
+    r = result(dead=[("AGENTS.md", "a/b.py", True)], docs=[("README.md", "x.py")])
+    out, state = docs_sync_stop.decide(r, FRESH, "block")
+    assert "dead path" in out["reason"] and "README.md" not in out["reason"] and state["seen_docs"] == []
+
+
+def test_long_lists_are_capped():
+    out, _ = docs_sync_stop.decide(result(docs=[(f"d{i}.md", "x.py") for i in range(25)]), FRESH, "block")
+    lines = [line for line in out["reason"].splitlines() if line.startswith("  ")]
+    assert len(lines) == 21 and lines[-1] == "  (+5 more)"
+
+
+def test_report_mode_never_blocks():
+    out, _ = docs_sync_stop.decide(result(dead=[("A.md", "a/b.py", True)], docs=[("B.md", "x.py")]), FRESH, "report")
+    assert set(out) == {"systemMessage"}
+
+
+def hook(project, payload, path="/usr/bin:/bin"):
+    env = {"CLAUDE_PROJECT_DIR": str(project), "PATH": path, **{k: os.environ[k] for k in FORWARDED if k in os.environ}}
+    out = subprocess.run([sys.executable, str(ROOT / "hooks" / "scripts" / "docs_sync_stop.py")], input=json.dumps(payload),
+                         capture_output=True, text=True, check=True, timeout=10, env=env)
+    return json.loads(out.stdout) if out.stdout.strip() else None
+
+
+def stale(project):
+    commit(project, {"scripts/a.py": "x = 1\n", "AGENTS.md": "See `scripts/a.py`.\n"})
+    write(project, {"scripts/a.py": "x = 2\n"})
+
+
+def test_hook_blocks_in_a_project(git_repo):  # noqa: F811
+    stale(git_repo)
+    out = hook(git_repo, {"session_id": "s1"})
+    assert out["decision"] == "block" and "AGENTS.md" in out["reason"]
+    assert (git_repo / ".claude/orchestrator/docs-sync/s1.json").is_file()
+    assert hook(git_repo, {"session_id": "s1"}) is None
+
+
+def test_hook_off_and_automatic_false_are_silent(git_repo):  # noqa: F811
+    stale(git_repo)
+    config = git_repo / ".claude" / "orchestrator.config.json"
+    for body in ({"docs_sync": {"stop_hook": "off"}}, {"automatic": False}):
+        config.write_text(json.dumps(body))
+        assert hook(git_repo, {"session_id": "s1"}) is None
+
+
+def test_unsafe_session_id_keeps_no_state(git_repo):  # noqa: F811
+    stale(git_repo)
+    out = hook(git_repo, {"session_id": "../x"})
+    assert out is None or "decision" not in out
+    assert not (git_repo / ".claude/orchestrator/x.json").exists()
+    assert not (git_repo / ".claude/orchestrator/docs-sync").exists()
+
+
+def test_hook_without_git_is_silent(git_repo, tmp_path_factory):  # noqa: F811
+    stale(git_repo)
+    assert hook(git_repo, {"session_id": "s1"}, path=str(tmp_path_factory.mktemp("nobin"))) is None
+
+
+def test_clean_stop_writes_no_state(git_repo):  # noqa: F811
+    commit(git_repo, {"AGENTS.md": "Hi\n"})
+    assert hook(git_repo, {"session_id": "s1"}) is None
+    assert not (git_repo / ".claude/orchestrator/docs-sync").exists()
+
+
+def test_session_id_with_a_newline_keeps_no_state(git_repo):  # noqa: F811
+    stale(git_repo)
+    out = hook(git_repo, {"session_id": "s1\n"})
+    assert out is None or "decision" not in out
+    assert not (git_repo / ".claude/orchestrator/docs-sync").exists()
+
+
+def test_project_without_docs_is_silent(git_repo):  # noqa: F811
+    commit(git_repo, {"a.py": "x = 1\n", "README.md": "Run `a.py`.\n"})
+    write(git_repo, {"a.py": "x = 2\n"})
+    assert hook(git_repo, {"session_id": "s1"}) is None
+    assert not (git_repo / ".claude/orchestrator/docs-sync").exists()
+
+
+def test_config_error_degrades_to_notice(git_repo):  # noqa: F811
+    stale(git_repo)
+    (git_repo / ".claude" / "orchestrator.config.json").write_text("{not json")
+    out = hook(git_repo, {"session_id": "s1"})
+    assert set(out) == {"systemMessage"}
+    assert out["systemMessage"].startswith("[cost-aware-orchestrator] docs check skipped: ")
+
+
+def test_old_state_files_are_pruned(git_repo):  # noqa: F811
+    stale(git_repo)
+    old = git_repo / ".claude/orchestrator/docs-sync/old.json"
+    old.parent.mkdir(parents=True)
+    old.write_text("{}")
+    week_ago = time.time() - 8 * 86400
+    os.utime(old, (week_ago, week_ago))
+    hook(git_repo, {"session_id": "s1"})
+    assert not old.exists()
+
+
+def test_hooks_json_registers_stop():
+    stop = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["Stop"]
+    [entry] = [h for group in stop for h in group["hooks"]]
+    assert entry == {"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/docs_sync_stop.py"',
+                     "timeout": 10}

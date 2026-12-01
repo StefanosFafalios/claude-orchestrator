@@ -203,7 +203,7 @@ def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict)
 
 def _empty(base: str, skipped: str | None = None) -> dict:
     result = {"base": base, "changed_code": [], "docs_modified": [], "docs_to_review": [], "dead_paths": [],
-              "uncovered": [], "warnings": []}
+              "uncovered": [], "warnings": [], "doc_count": 0}
     if skipped:
         result["skipped"] = skipped
     return result
@@ -245,6 +245,7 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     result["docs_to_review"] = [{"doc": d, "path": p, "why": why} for (d, p), why in sorted(found.items())
                                 if d not in changed]
     docs = sorted(p for p in universe if _matches(p, doc_globs))
+    result["doc_count"] = len(docs)
     result["dead_paths"] = dead_paths(root, docs, universe, changed, opts)
     return result
 
