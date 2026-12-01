@@ -20,3 +20,20 @@ def test_command_runs_the_report_then_the_docs_step():
 def test_session_docs_step_passes_the_report_path():
     step = re.search(r"^16\. .*?(?=^\S|\Z)", SKILL.read_text(), re.M | re.S).group(0)
     assert 'docs_check.py" report >' in step and "docs-report.json" in step
+
+
+def test_setup_offers_the_docs_sync_config():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ("docs_sync", "stop_hook", '"report"', '"off"', "allow_missing", 'docs_check.py" report'):
+        assert needle in text, needle
+
+
+def doc_rules(path):
+    section = re.search(r"^## Keeping docs current\n(.*?)(?=^## |\Z)", path.read_text(), re.M | re.S)
+    assert section, path
+    return [line for line in section.group(1).splitlines() if line.startswith("- ") or line.startswith("  ")]
+
+
+def test_doc_rules_match():
+    shipped = doc_rules(ROOT / "skills" / "cost-aware-orchestration" / "references" / "coding-standards.md")
+    assert shipped and shipped == doc_rules(ROOT / "docs" / "AI_CONTEXT.md")

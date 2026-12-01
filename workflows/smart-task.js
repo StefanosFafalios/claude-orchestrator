@@ -207,7 +207,7 @@ When the brief names a docs-sync report (JSON from \`docs_check.py report\`), st
 
 Rules:
 - When \`CLAUDE.md\` or \`AGENTS.md\` only points to a shared \`AI_CONTEXT.md\` (the \`sync_instructions.py\` layout), edit the shared file; never turn a pointer back into a copy.
-- Never edit user-facing docs (README, CHANGELOG, files under \`docs/\` outside \`docs/agents/\`), code, tests or config.
+- Never edit user-facing docs (README, CHANGELOG, files under \`docs/\` other than \`docs/agents/**\`), code, tests or config.
 - Describe only what the diff shows; never invent behavior.
 - Use Bash only to read: \`git diff\`, \`git log\`, \`git status\`.
 - Never commit.
