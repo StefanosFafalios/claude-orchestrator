@@ -10,7 +10,9 @@ state is kept: the Stop hook (``hooks/scripts/docs_sync_stop.py``) decides what 
 
 from __future__ import annotations
 
+import argparse
 import fnmatch
+import json
 import re
 import subprocess
 import sys
@@ -18,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from engine_state import ConfigError, load_config  # noqa: E402
+from engine_state import ConfigError, load_config, project_dir  # noqa: E402
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the base of a repo with no commit
 MODES = ("block", "report", "off")
@@ -245,3 +247,33 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     docs = sorted(p for p in universe if _matches(p, doc_globs))
     result["dead_paths"] = dead_paths(root, docs, universe, changed, opts)
     return result
+
+
+def main(argv: list | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    report = sub.add_parser("report", help="print what the working tree made stale, as one JSON object")
+    report.add_argument("--since", help="compare against this commit, so committed changes count too")
+    args = parser.parse_args(argv)
+    root = project_dir()
+    base = "HEAD"
+    try:
+        if args.since:
+            try:
+                verified = _git(root, "rev-parse", "--verify", "--quiet", f"{args.since}^{{commit}}", check=False).strip()
+            except GitError:
+                verified = args.since  # check() reports the missing git as skipped
+            if not verified:
+                print(f"error: --since {args.since!r} is not a commit", file=sys.stderr)
+                return 2
+            base = verified
+        result = check(root, base)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    return 1 if result["dead_paths"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

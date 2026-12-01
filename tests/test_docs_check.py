@@ -230,3 +230,46 @@ def test_deleted_doc_is_not_read(git_repo):
     git(git_repo, "rm", "-q", "docs/agents/old.md")
     result = run(git_repo)
     assert result["docs_modified"] == ["docs/agents/old.md"] and result["dead_paths"] == []
+
+
+def cli(*argv):
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = docs_check.main(list(argv))
+    return code, json.loads(buf.getvalue()) if buf.getvalue().strip() else None
+
+
+def test_report_exit_codes(git_repo):
+    commit(git_repo, {"AGENTS.md": "Hi\n"})
+    assert cli("report")[0] == 0
+    write(git_repo, {"AGENTS.md": "See `scripts/gone.py`.\n"})
+    code, out = cli("report")
+    assert code == 1 and out["dead_paths"]
+
+
+def test_since_counts_committed_changes(git_repo):
+    commit(git_repo, {"scripts/a.py": "x = 1\n"})
+    commit(git_repo, {"scripts/a.py": "x = 2\n"})
+    assert cli("report")[1]["changed_code"] == []
+    assert cli("report", "--since", "HEAD~1")[1]["changed_code"] == ["scripts/a.py"]
+
+
+def test_since_rejects_a_non_commit(git_repo):
+    commit(git_repo, {"a.py": "x = 1\n"})
+    assert cli("report", "--since", "nonsense")[0] == 2
+    assert cli("report", "--since", "HEAD; touch x")[0] == 2
+    assert not (git_repo / "x").exists()
+
+
+def test_invalid_config_exits_2(git_repo, capsys):
+    (git_repo / ".claude" / "orchestrator.config.json").write_text(json.dumps({"docs_sync": {"stop_hook": "loud"}}))
+    assert cli("report")[0] == 2
+    assert "stop_hook" in capsys.readouterr().err
+
+
+def test_no_git_skips(git_repo, monkeypatch, tmp_path_factory):
+    monkeypatch.setenv("PATH", str(tmp_path_factory.mktemp("nobin")))
+    code, out = cli("report")
+    assert code == 0 and out["skipped"]
