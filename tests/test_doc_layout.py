@@ -51,3 +51,16 @@ def test_rules_and_skills_are_linked_for_claude():
         assert link.is_symlink() and link.resolve() == rule.resolve()
     assert os.path.islink(ROOT / ".claude/skills/review-models")
     assert "`docs/agents/change-recipes.md`" in ROUTER.read_text()
+
+
+def test_exit_code_rule_reaches_every_script_that_uses_the_codes():
+    for path in ("scripts/research_run.py", "scripts/review_run.py", "scripts/decide_route.py",
+                 "scripts/engine_state.py", "scripts/claude_with_fallback.sh"):
+        assert "docs/agents/rules/wrappers.md" in doc_rules.matching(ROOT, [path])["rules"], path
+
+
+def test_agent_recipe_names_every_agent_list_and_hook_timeouts_come_from_hooks_json():
+    recipe = re.search(r"^## 3\. .*?(?=^## 4\.)", RECIPES.read_text(), re.M | re.S).group(0)
+    assert "hooks/scripts/validate_agent_dispatch.py" in recipe and "scripts/model_map.py" in recipe
+    assert "5 s" not in (ROOT / "docs/agents/rules/hooks.md").read_text()
+    assert "(5)" not in RECIPES.read_text()

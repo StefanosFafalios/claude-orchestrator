@@ -22,7 +22,7 @@ Read: `docs/agents/architecture.md` (Repository map), `docs/AI_CONTEXT.md` (Codi
 Read: `docs/agents/architecture.md` (Hooks, Docs sync), `README.md` (How it works)
 
 1. `hooks/scripts/<name>.py`, following `docs/agents/rules/hooks.md`.
-2. `hooks/hooks.json`: the event, matcher and `timeout` (5).
+2. `hooks/hooks.json`: the event, matcher and `timeout`.
 3. `tests/test_hooks.py`, or `tests/test_docs_sync_stop.py` for the `Stop` hook.
 4. `docs/agents/architecture.md` (Hooks) and the hook paragraphs in `README.md`.
 5. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
@@ -36,14 +36,16 @@ Read: `docs/agents/architecture.md` (Repository map, Engine state and routing), 
 
 1. `agents/<name>.md`: frontmatter `name`, `description`, `model`, `effort`, `tools`; end with the shared
    `## Reporting` block, following `docs/agents/rules/agents.md`.
-2. A new role: its rows in `templates/orchestrator.config.json` (`routing`) and the session steps in
-   `skills/cost-aware-orchestration/SKILL.md`.
-3. `tests/test_hooks.py` (the `## Reporting` check) and any test that reads the agent's text.
-4. The agent list in `README.md` and the agents row in the repository map.
-5. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
-6. Tests: `python3 -m pytest -q tests/test_hooks.py`, then `python3 -m pytest -q`.
-7. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-8. Commit the code and its docs together.
+2. `hooks/scripts/validate_agent_dispatch.py`: add the agent to `AGENTS`, or the dispatch guard ignores it.
+3. A new role: `ROLES` in `scripts/model_map.py`, its rows in `templates/orchestrator.config.json` (`routing`)
+   and the session steps in `skills/cost-aware-orchestration/SKILL.md`.
+4. `tests/test_hooks.py` (the `## Reporting` check, the dispatch guard), `tests/test_model_map.py` for a new
+   role, and any test that reads the agent's text.
+5. The agent list in `README.md` and the agents row in the repository map.
+6. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
+7. Tests: `python3 -m pytest -q tests/test_hooks.py tests/test_model_map.py`, then `python3 -m pytest -q`.
+8. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
+9. Commit the code and its docs together.
 
 ## 4. Add or change a command (commands, tests, docs)
 

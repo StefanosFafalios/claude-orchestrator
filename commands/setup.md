@@ -66,9 +66,10 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    it with `--apply` and report any failed action.
 
    When the root common file is over 150 lines, offer to split it into a router and reference docs, so
-   every session loads only what every task needs. Offer it only when the file has no uncommitted
-   changes, so `git diff` shows the split and `git checkout` undoes it; otherwise ask the user to commit
-   first. The router keeps `## Working routine`, a `## Docs` table (doc, when to read it, how), the rules
+   every session loads only what every task needs. Offer it only in a git repository where
+   `git status --porcelain -- <file> docs/agents .claude/rules` prints nothing (no uncommitted changes), so the split is the only change
+   there and `git checkout -- <file> && git clean -fd docs/agents .claude/rules` undoes it. Otherwise (for
+   example right after the apply above changed the file) ask the user to commit and rerun `/setup`. The router keeps `## Working routine`, a `## Docs` table (doc, when to read it, how), the rules
    for every change and any `## Doc ownership` table. Show a table of each section and its destination:
    the router, a section of a `docs/agents/<doc>.md` (opening with `Read when:`), or a
    `docs/agents/rules/<name>.md` rule with the `paths:` globs it applies to. Write only on yes: move the

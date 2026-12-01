@@ -83,3 +83,9 @@ def test_scout_returns_the_recipe_and_doc_updater_keeps_read_lines():
     scout = (ROOT / "agents" / "scout.md").read_text()
     assert "docs/agents/change-recipes.md" in scout and "checklist" in scout
     assert "`Read:`" in (ROOT / "agents" / "doc-updater.md").read_text()
+
+
+def test_setup_split_is_undoable_and_says_to_rerun():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ("git status --porcelain", "git clean -fd docs/agents .claude/rules", "rerun"):
+        assert needle in text, needle

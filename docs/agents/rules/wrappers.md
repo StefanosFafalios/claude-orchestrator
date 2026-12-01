@@ -3,6 +3,10 @@ paths:
   - "scripts/*.sh"
   - "scripts/orchestrate.py"
   - "scripts/openrouter_run.py"
+  - "scripts/research_run.py"
+  - "scripts/review_run.py"
+  - "scripts/decide_route.py"
+  - "scripts/engine_state.py"
   - "workflows/**"
 ---
 # Wrappers and exit codes
