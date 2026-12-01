@@ -244,8 +244,9 @@ that wrote none of the code.
 
 **Doc updates.** Once a nontrivial task passes its tests and review, a cheap `doc-updater`
 pass checks whether the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`, `AGENTS.md`,
-project skills and agents) still describe the code, and makes the smallest fix if not. It
-never touches the README, other docs, code or config, and never commits.
+`docs/agents/` docs, project skills and agents) still describe the code, and makes the smallest
+fix if not. It never touches the README, other docs, code or config (it lists README-type docs
+that may need you as `user_docs`), and never commits.
 
 **Docs sync check.** A `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
 the working tree with the last commit and blocks the turn when the change left an instruction

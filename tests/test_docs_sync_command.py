@@ -37,3 +37,14 @@ def doc_rules(path):
 def test_doc_rules_match():
     shipped = doc_rules(ROOT / "skills" / "cost-aware-orchestration" / "references" / "coding-standards.md")
     assert shipped and shipped == doc_rules(ROOT / "docs" / "AI_CONTEXT.md")
+
+
+def test_command_and_session_handle_every_step_status():
+    text = COMMAND.read_text()
+    assert "blocked" in text and "out of scope" in text and "$(" not in text
+    step = re.search(r"^16\. .*?(?=^\S|\Z)", SKILL.read_text(), re.M | re.S).group(0)
+    assert "mkdir -p" in step
+
+
+def test_readme_doc_updates_mention_docs_agents():
+    assert "docs/agents/" in (ROOT / "README.md").read_text().split("**Doc updates.**", 1)[1].split("\n\n", 1)[0]

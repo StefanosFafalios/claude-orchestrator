@@ -117,7 +117,7 @@ Workflow:
 16. After completion, run `engine_state.py record-result` for each engine used and save
     the final summary to `.claude/orchestrator/results/<task-id>.md`. When a nontrivial
     task passed its tests and review without needing a human, run `--role docs` last. First
-    `python3 "<scripts>/docs_check.py" report > .claude/orchestrator/runs/<task-id>/docs-report.json`
+    `mkdir -p .claude/orchestrator/runs/<task-id> && python3 "<scripts>/docs_check.py" report > .claude/orchestrator/runs/<task-id>/docs-report.json`
     (exit 0 or 1 wrote a report, 2 none), then the docs step with "Start from the docs-sync
     report at <that path>." in the brief: `doc-updater` on Claude, or the engine's wrapper with
     `workspace-write` and the `doc-updater` rules in the prompt. It updates only AI instruction

@@ -1067,3 +1067,12 @@ def test_docs_pass_without_a_report_still_runs(repo, write_config, monkeypatch):
     [docs] = [c for c in out["calls"] if c["label"] == "docs"]
     assert "docs-report.json" not in docs["prompt"]
     assert any("docs report unavailable" in line for line in out["logs"])
+
+
+def test_docs_report_helper_failure_does_not_lose_the_task(repo, write_config, monkeypatch):
+    write_config({"engines": {"codex": False}})
+    stale_agents_doc(repo, monkeypatch)
+    out = run(repo, {"task": "add unit tests for parser", "fail_bash": ["docs:report"],
+                     "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    assert out["result"]["docs"]["engine"] == "claude"
+    assert any("docs report unavailable" in line for line in out["logs"])

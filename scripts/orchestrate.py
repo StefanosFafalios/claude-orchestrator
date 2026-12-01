@@ -371,6 +371,8 @@ def step(args: argparse.Namespace) -> dict:
                 f"Task ({args.task_route}): {brief}\n" + (f"Research question: {query}\n" if query else "") +
                 "\nFind the outside knowledge this task needs (current docs, API facts, recent changes) and return a short "
                 "sourced report. Search only with generic queries: never include code, paths, project names or secrets."))
+        elif args.role == "docs":
+            prompt_file = prompt_file or _write(log_dir / "prompt.md", _docs_prompt(brief))
         else:
             prompt_file = prompt_file or _write(log_dir / "prompt.md", brief)
         code, answer = run_wrapper(engine, routed, prompt_file, "workspace-write" if args.role in WRITES else "read-only",
@@ -480,6 +482,15 @@ def validate_tasks(tasks: list, route: str, parent: str) -> tuple:
                     "type": task.get("type"), "files": files, "depends_on": list(task.get("depends_on") or []),
                     "acceptance": redact(str(task.get("acceptance") or "")), "status": "pending", "models": []})
     return out, notes, None
+
+
+def _docs_prompt(brief: str) -> str:
+    """A docs brief for Codex/OpenRouter: the doc-updater rules (unless the caller already included them) first."""
+    text = (SCRIPTS.parent / "agents" / "doc-updater.md").read_text(encoding="utf-8")
+    rules = text.split("---\n", 2)[2].split("\n## Reporting")[0].strip()
+    if rules in brief:
+        return brief
+    return f"{rules}\n\n{brief}\nPrint that JSON as your last line."
 
 
 def plan_root(parent: str) -> Path:

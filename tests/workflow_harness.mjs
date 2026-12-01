@@ -15,6 +15,7 @@ const logs = []
 
 async function agent(prompt, opts = {}) {
   const command = /<command>\n([\s\S]*)\n<\/command>/.exec(prompt)
+  if (command && (scenario.fail_bash || []).includes(opts.label)) return null
   if (command) {
     const r = spawnSync('bash', ['-c', command[1]], { cwd: project, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: project } })
     calls.push({ label: opts.label, kind: 'bash', exit_code: r.status, command: command[1] })

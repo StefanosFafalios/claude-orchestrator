@@ -932,8 +932,11 @@ async function docsPass() {
     'The changes are uncommitted: read them with git diff HEAD and git status.'
   // The deterministic report names the docs to check; it stays on disk, never relayed through bash().
   const reportPath = `${RUN}/docs-report.json`
-  const rep = await bash(`mkdir -p ${q(RUN)}; ${PY('docs_check.py')} report > ${q(reportPath)}; code=$?; ` +
-    `[ $code -le 1 ] || rm -f ${q(reportPath)}; exit $code`, 'docs:report', 'Docs')
+  let rep = { exit_code: 'helper failed' }
+  try {  // optional: a helper hiccup here must not lose a task whose work, tests and review already passed
+    rep = await bash(`mkdir -p ${q(RUN)}; ${PY('docs_check.py')} report > ${q(reportPath)}; code=$?; ` +
+      `[ $code -le 1 ] || rm -f ${q(reportPath)}; exit $code`, 'docs:report', 'Docs')
+  } catch (e) { /* logged below as unavailable */ }
   if (rep.exit_code === 0 || rep.exit_code === 1) brief += `\nStart from the docs-sync report at ${reportPath}.`
   else log(`docs report unavailable (exit ${rep.exit_code}); doc-updater checks without it`)
   const dr = await routeRole('docs', [], 'Docs')

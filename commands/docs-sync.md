@@ -6,7 +6,8 @@ allowed-tools: Bash, Read, Agent
 
 Argument: `$ARGUMENTS` (empty, or `--since <ref>` where `<ref>` uses only letters, digits and
 `._/~^@{}-`; anything else: show this usage and stop). Use `--since ORIG_HEAD` after a merge,
-pull or rebase, and `--since $(git merge-base HEAD origin/<main branch>)` before opening a PR.
+pull or rebase. Before opening a PR, first run `git merge-base HEAD origin/<main branch>` and pass
+the commit hash it prints.
 
 1. Run
    `mkdir -p .claude/orchestrator/docs-sync && python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report [--since <ref>] > .claude/orchestrator/docs-sync/report.json`.
@@ -16,9 +17,12 @@ pull or rebase, and `--since $(git merge-base HEAD origin/<main branch>)` before
 3. Run the docs step with a brief that points at the report, never its text:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orchestrate.py" step --role docs --task-route standard --task-id docs-sync-<UTC YYYYmmddHHMMSS> --brief "Start from the docs-sync report at .claude/orchestrator/docs-sync/report.json. Read the changes with git diff and git status."`
    (add `Changes since <ref>: read them with git diff <ref>.` when `--since` was given).
-   Status `agent`: dispatch `cost-aware-orchestrator:doc-updater` with the returned model and
-   effort and the same brief. Status `done`: read the JSON on the answer's last line. `ask` and
-   `paused`: handle them as the orchestration skill says.
+   Handle the result as the orchestration skill's step 4 says: `agent` → dispatch
+   `cost-aware-orchestrator:doc-updater` with the returned `model`, `effort` and `prompt`;
+   `done` → read the JSON on the answer's last line (the runner adds the `doc-updater` rules for
+   Codex and OpenRouter); `blocked` → say no engine can run the docs pass now and stop; `ask`
+   and `paused` → ask the user. If `files_changed` lists anything out of scope for `doc-updater`
+   (code, tests, config, README or other user-facing docs), tell the user; never keep it silently.
 4. End with a two-column list, one row per doc in the report's `docs_to_review` and
    `dead_paths`: doc | updated, verified unchanged, or needs a human (user-facing docs from
    `user_docs`, which `doc-updater` never edits). Never commit.
