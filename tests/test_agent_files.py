@@ -1,0 +1,118 @@
+"""agent_files.py: share rules, skills, commands and agents between Claude and Codex."""
+
+import os
+
+import agent_files
+
+
+def _write(root, rel, text):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _actions(root):
+    return [(a["kind"], a["action"], a["target"]) for a in agent_files.plan(root)]
+
+
+def _apply(root):
+    return agent_files.apply(root, agent_files.plan(root))
+
+
+def test_rule_link_and_move(tmp_path):
+    _write(tmp_path, "docs/agents/rules/a.md", "A\n")
+    _write(tmp_path, ".claude/rules/b.md", "B\n")
+    assert _actions(tmp_path) == [("rule", "link", ".claude/rules/a.md"), ("rule", "move", "docs/agents/rules/b.md")]
+    assert all(r["ok"] for r in _apply(tmp_path))
+    for name in ("a.md", "b.md"):
+        link = tmp_path / ".claude/rules" / name
+        assert link.is_symlink() and os.readlink(link) == f"../../docs/agents/rules/{name}"
+    assert (tmp_path / ".claude/rules/b.md").read_text() == "B\n"
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_skill_move_adds_name(tmp_path):
+    _write(tmp_path, ".claude/skills/s/SKILL.md", "---\ndescription: does s\n---\nbody\n")
+    _apply(tmp_path)
+    text = (tmp_path / ".agents/skills/s/SKILL.md").read_text()
+    assert text.startswith("---\nname: s\ndescription: does s\n---\n") and text.endswith("body\n")
+    assert os.readlink(tmp_path / ".claude/skills/s") == "../../.agents/skills/s"
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_existing_shared_skill_is_linked_and_named(tmp_path):
+    _write(tmp_path, ".agents/skills/k/SKILL.md", "---\ndescription: k\n---\nbody\n")
+    assert {a[1] for a in _actions(tmp_path)} == {"link", "add_name"}
+    _apply(tmp_path)
+    assert "name: k" in (tmp_path / ".agents/skills/k/SKILL.md").read_text()
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_command_converts_to_skill(tmp_path):
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun $ARGUMENTS\n")
+    plan = agent_files.plan(tmp_path)
+    assert [a["action"] for a in plan if a["kind"] == "command"] == ["convert", "warn"]
+    assert "$ARGUMENTS" in [a for a in plan if a["action"] == "warn"][0]["reason"]
+    assert all(r["ok"] for r in agent_files.apply(tmp_path, plan))
+    assert not (tmp_path / ".claude/commands/c.md").exists()
+    text = (tmp_path / ".agents/skills/c/SKILL.md").read_text()
+    assert "name: c" in text and "Run $ARGUMENTS" in text
+    assert (tmp_path / ".claude/skills/c").is_symlink()
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_interrupted_convert_resumes(tmp_path):
+    command = _write(tmp_path, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun it\n")
+    _write(tmp_path, ".agents/skills/c/SKILL.md", agent_files.as_skill("c", command.read_text()))
+    assert ("command", "convert", ".agents/skills/c/SKILL.md") in _actions(tmp_path)
+    _apply(tmp_path)
+    assert not command.exists() and (tmp_path / ".claude/skills/c").is_symlink()
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_conflicts_are_untouched(tmp_path):
+    _write(tmp_path, "docs/agents/rules/same.md", "shared\n")
+    _write(tmp_path, ".claude/rules/same.md", "claude\n")
+    (tmp_path / ".claude/rules/foreign.md").symlink_to("/etc/hostname")
+    _write(tmp_path, ".claude/commands/sub/x.md", "nested\n")
+    _write(tmp_path, ".claude/commands/k.md", "cmd\n")
+    _write(tmp_path, ".claude/skills/k/SKILL.md", "---\nname: k\ndescription: k\n---\n")
+    before = {p: p.read_text() for p in tmp_path.rglob("*") if p.is_file() and not p.is_symlink()}
+    plan = agent_files.plan(tmp_path)
+    conflicts = {a["source"] for a in plan if a["action"] == "conflict"}
+    assert {".claude/rules/same.md", ".claude/rules/foreign.md", ".claude/commands/sub/x.md",
+            ".claude/commands/k.md"} <= conflicts
+    agent_files.apply(tmp_path, [a for a in plan if a["action"] == "conflict"])
+    assert {p: p.read_text() for p in before} == before
+    assert os.readlink(tmp_path / ".claude/rules/foreign.md") == "/etc/hostname"
+
+
+def test_stale_link_removed(tmp_path):
+    (tmp_path / ".claude/rules").mkdir(parents=True)
+    (tmp_path / ".claude/rules/gone.md").symlink_to("../../docs/agents/rules/gone.md")
+    assert _actions(tmp_path) == [("rule", "remove", ".claude/rules/gone.md")]
+    _apply(tmp_path)
+    assert not os.path.lexists(tmp_path / ".claude/rules/gone.md")
+
+
+def test_symlink_failure_continues(tmp_path, monkeypatch):
+    _write(tmp_path, "docs/agents/rules/a.md", "A\n")
+    _write(tmp_path, ".claude/skills/s/SKILL.md", "---\nname: s\ndescription: s\n---\n")
+
+    def refuse(*_args, **_kw):
+        raise OSError("symlinks not supported")
+
+    monkeypatch.setattr(os, "symlink", refuse)
+    results = _apply(tmp_path)
+    assert [r["ok"] for r in results if r["action"] == "link"] == [False]
+    assert "symlinks not supported" in [r for r in results if r["action"] == "link"][0]["error"]
+    assert (tmp_path / ".agents/skills/s/SKILL.md").exists()
+
+
+def test_cli_dry_run_changes_nothing(tmp_path, capsys):
+    _write(tmp_path, "docs/agents/rules/a.md", "A\n")
+    assert agent_files.main(["--root", str(tmp_path)]) == 0
+    assert "link rule docs/agents/rules/a.md -> .claude/rules/a.md" in capsys.readouterr().out
+    assert not os.path.lexists(tmp_path / ".claude/rules/a.md")
+    assert agent_files.main(["--root", str(tmp_path / "missing")]) == 2
