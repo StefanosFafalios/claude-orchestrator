@@ -57,3 +57,15 @@ def test_review_round_two_wording():
     assert "a dead path in any other doc" in rules
     text = COMMAND.read_text()
     assert "`failed`" in text and "date -u +%Y%m%d%H%M%S" in text and "starts with a letter or digit" in text
+
+
+def test_scout_lists_matching_rules():
+    text = (ROOT / "agents" / "scout.md").read_text().split("## Reporting")[0]
+    for needle in ("docs/agents/rules/", "paths:", "AI_CONTEXT.md"):
+        assert needle in text, needle
+
+
+def test_setup_runs_agent_files():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ('scripts/agent_files.py"', "--apply", ".agents/skills", ".codex/agents"):
+        assert needle in text, needle

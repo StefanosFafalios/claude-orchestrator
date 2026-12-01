@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import agent_files  # noqa: E402
 from engine_state import ConfigError, load_config, project_dir  # noqa: E402
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the base of a repo with no commit
@@ -37,7 +38,7 @@ DEFAULTS = {
 }
 LIST_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, list)]
 DOC_GLOBS = ("AI_CONTEXT.md", "*/AI_CONTEXT.md", "CLAUDE.md", "*/CLAUDE.md", "AGENTS.md", "*/AGENTS.md",
-             "docs/agents/*.md", ".claude/skills/*/SKILL.md", ".claude/agents/*.md")
+             "docs/agents/*.md", ".claude/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", ".claude/agents/*.md")
 PLUGIN_GLOBS = ("skills/*/SKILL.md", "agents/*.md", "commands/*.md")  # doc-updater's scope for a plugin project
 RUN = re.compile(r"[A-Za-z0-9_./-]+")  # a maximal path-like run of text: names match only at its start
 IDENTIFIER_STEM = re.compile(r"[_\-0-9]|.[A-Z]")  # a bare stem must look like an identifier, not a word
@@ -250,9 +251,13 @@ def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict,
     return [{"doc": d, "path": t, "related": introduced(d, t) or gone(k)} for d, t, k in missing]
 
 
+# Links and generated files agent_files.py keeps; their sources are what the check looks at.
+MIRRORS = re.compile(r"^\.claude/(rules/[^/]+\.md|skills/[^/]+)$|^\.codex/agents/[^/]+\.toml$")
+
+
 def _empty(base: str, skipped: str | None = None) -> dict:
     result = {"base": base, "changed_code": [], "docs_modified": [], "docs_to_review": [], "dead_paths": [],
-              "uncovered": [], "warnings": [], "doc_count": 0}
+              "uncovered": [], "warnings": [], "doc_count": 0, "stale_mirrors": []}
     if skipped:
         result["skipped"] = skipped
     return result
@@ -275,7 +280,8 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     result = _empty(base)
     result["docs_modified"] = sorted(p for p in changed if _matches(p, ref_globs))
     result["changed_code"] = sorted(p for p in changed if not _matches(p, ref_globs)
-                                    and not p.endswith(".md") and not _matches(p, opts["ignore"]))
+                                    and not p.endswith(".md") and not MIRRORS.match(p)
+                                    and not _matches(p, opts["ignore"]))
     generic = set(opts["generic_basenames"])
     lookup: dict = {}  # candidate -> the changed paths it names
     for path in result["changed_code"]:
@@ -299,6 +305,10 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
                                 if d not in changed]
     result["doc_count"] = len(docs)
     result["dead_paths"] = dead_paths(root, docs, universe, changed, opts, resolved)
+    try:
+        result["stale_mirrors"] = agent_files.stale_mirrors(root)
+    except (OSError, ValueError):  # never lose the rest of the report over a mirror
+        pass
     return result
 
 

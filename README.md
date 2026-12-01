@@ -167,6 +167,28 @@ Add the runtime state to the project's `.gitignore`:
 .claude/orchestrator/
 ```
 
+### Shared rules, skills, commands and agents
+
+Each kind of project knowledge has one copy that Claude and Codex (and OpenRouter, which runs
+through Codex) both read. `/setup` shows the plan from `scripts/agent_files.py` and applies it on
+your yes; after adding a rule, skill, command or agent, run the plugin's `scripts/agent_files.py --apply` again.
+
+| Kind | The one copy | How each engine reads it |
+|---|---|---|
+| Rules | `docs/agents/rules/<name>.md`, `paths:` globs in the frontmatter | Claude through a `.claude/rules/` link, loaded when it touches a matching file; Codex and OpenRouter in the `## Project rules` section of their briefs and handoffs |
+| Skills | `.agents/skills/<name>/SKILL.md` | Claude through a `.claude/skills/` link; Codex natively (`$name`) |
+| Commands | converted to skills | Claude keeps `/name`; Codex runs `$name` |
+| Agents | `.claude/agents/<name>.md` | Codex gets `.codex/agents/<name>.toml`, generated with a "generated from" header |
+
+Nested `AI_CONTEXT.md` files (package rules) reach Codex and OpenRouter briefs the same way, for the
+files the brief names. `scripts/doc_rules.py match FILE...` prints the rules and nested contexts for
+some files. The docs check reports a generated Codex agent that no longer matches its Claude file,
+and the `Stop` hook blocks on it once. Conflicts (the same name on both sides, a hand-written Codex
+agent, a nested command, a managed folder that is itself a link) are reported and never touched; commands and skills that use Claude-only
+syntax (`$ARGUMENTS`, `!` shell lines, `@file`) are listed for you to check under Codex. Where git
+checks out symlinks as plain files (Windows without symlink support), Claude gets no shared rules
+or skills.
+
 ## Example commands
 
 ```text

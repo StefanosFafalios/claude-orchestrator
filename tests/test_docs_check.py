@@ -340,3 +340,36 @@ def test_orchestrator_state_files_are_not_code(git_repo):
     commit(git_repo, {"AGENTS.md": "Hi\n"})
     write(git_repo, {".claude/engine-state.json": "{}", ".claude/orchestrator.config.json": "{}"})
     assert run(git_repo)["changed_code"] == []
+
+
+AGENT_MD = "---\nname: r\ndescription: Reviews\n---\nBe terse.\n"
+
+
+def test_check_reports_stale_mirrors(git_repo):
+    import agent_files
+    commit(git_repo, {".claude/agents/r.md": AGENT_MD})
+    agent_files.apply(git_repo, agent_files.plan(git_repo))
+    write(git_repo, {".claude/agents/r.md": AGENT_MD.replace("terse", "brief")})
+    result = run(git_repo)
+    assert result["stale_mirrors"] == [{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}]
+    assert docs_check.main(["report"]) == 0
+
+
+def test_mirror_links_are_not_code(git_repo):
+    import agent_files
+    commit(git_repo, {"README.md": "x\n"})
+    write(git_repo, {".agents/skills/s/SKILL.md": "---\nname: s\ndescription: s\n---\nSee `missing/file.py`.\n",
+                     ".claude/agents/r.md": AGENT_MD})
+    agent_files.apply(git_repo, agent_files.plan(git_repo))
+    result = run(git_repo)
+    assert not {".claude/skills/s", ".codex/agents/r.toml"} & set(result["changed_code"])
+    assert {(d["doc"], d["path"]) for d in result["dead_paths"]} == {(".agents/skills/s/SKILL.md", "missing/file.py")}
+
+
+def test_unreadable_agent_keeps_the_report(git_repo):
+    commit(git_repo, {"AGENTS.md": "See `app.py`.\n", "app.py": "x\n"})
+    (git_repo / ".claude/agents").mkdir(parents=True, exist_ok=True)
+    (git_repo / ".claude/agents/bad.md").write_bytes(b"\xff\xfe")
+    write(git_repo, {"app.py": "y\n"})
+    result = run(git_repo)
+    assert "skipped" not in result and review(result) == {("AGENTS.md", "app.py", "names")}

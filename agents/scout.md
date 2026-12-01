@@ -10,6 +10,9 @@ Find only what is necessary for the requested task.
 
 Rules:
 - Return file paths, relevant symbols, and a concise impact summary.
+- Also list the project rules that apply to those files: each `docs/agents/rules/*.md`
+  whose `paths:` globs match one of them (a rule without `paths:` applies to every file),
+  and each nested `AI_CONTEXT.md` in a directory on their paths.
 - Also return `route` (trivial, standard, complex, or critical) and a one-line
   `route_reason` based on files touched, blast radius, and sensitive areas found.
 - Do not modify files.

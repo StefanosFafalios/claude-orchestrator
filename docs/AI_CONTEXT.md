@@ -65,6 +65,14 @@ once per session; its state lives in `.claude/orchestrator/docs-sync/`. It sees 
 a merge, pull or rebase run `docs_check.py report --since ORIG_HEAD`. The docs passes (`/smart-task`'s docs phase,
 the session's docs step and `/cost-aware-orchestrator:docs-sync`) write that report to a file and point `doc-updater`
 at it; `doc-updater` returns `verified` docs and the `user_docs` (README-type) it never edits.
+`scripts/doc_rules.py` matches path-scoped rules (`docs/agents/rules/*.md`, Claude Code's `paths:` frontmatter
+and globs) and nested `AI_CONTEXT.md` files (directories with an `AGENTS.md` or `CLAUDE.md`) to a file list;
+`write_handoff.py` and `orchestrate.py` put them in Codex and OpenRouter handoffs, review requests and plain
+prompts (`## Project rules`, at most 12,000 characters), never in docs or research prompts. `scripts/agent_files.py`
+shares a consuming project's knowledge with Codex: `.claude/rules/*` and `.claude/skills/*` become relative links to
+`docs/agents/rules/*.md` and `.agents/skills/*/`, commands become skills, and `.codex/agents/*.toml` is generated from
+`.claude/agents/*.md`; `docs_check.py` reports a drifted generated file in `stale_mirrors` and the `Stop` hook
+blocks on it once.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run

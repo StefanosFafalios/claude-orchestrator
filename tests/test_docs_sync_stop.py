@@ -172,3 +172,23 @@ def test_block_message_names_the_command():
 
 def test_block_message_keeps_the_agent_fallback():
     assert "doc-updater" in docs_sync_stop.DOCS_MESSAGE
+
+
+def test_stale_mirrors_block_once():
+    res = dict(result(), stale_mirrors=[{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}])
+    out, state = docs_sync_stop.decide(res, FRESH, "block")
+    assert out["decision"] == "block" and "agent_files.py\" --apply" in out["reason"]
+    assert ".codex/agents/r.toml" in out["reason"] and out["reason"].endswith("This list blocks once.")
+    assert docs_sync_stop.decide(res, state, "block")[0] is None
+    out, _ = docs_sync_stop.decide(res, FRESH, "report")
+    assert set(out) == {"systemMessage"} and "mirror" in out["systemMessage"]
+
+
+def test_missing_stale_mirrors_key_is_empty():
+    out, _ = docs_sync_stop.decide(result(docs=[("B.md", "x.py")]), FRESH, "block")
+    assert out["decision"] == "block" and "agent_files" not in out["reason"]
+
+
+def test_mirror_fix_only_regenerates_agents():
+    res = dict(result(), stale_mirrors=[{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}])
+    assert "--apply --kind agent" in docs_sync_stop.decide(res, FRESH, "block")[0]["reason"]

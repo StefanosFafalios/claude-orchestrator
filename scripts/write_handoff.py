@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import doc_rules
 from engine_state import ENGINES, PLUGIN_ROOT, ConfigError, load_config, project_dir, redact
 from model_map import ROUTES
 
@@ -50,6 +51,16 @@ def git_diff(root: Path) -> str:
     return text.strip() or "(no changes)"
 
 
+def changed_names(root: Path) -> list:
+    """Files changed against HEAD plus untracked files; ``[]`` outside git."""
+    def names(*args: str) -> list:
+        out = subprocess.run(["git", *args, "-z"], cwd=root, capture_output=True, text=True, check=False)
+        return [n for n in out.stdout.split("\0") if n] if out.returncode == 0 else []
+
+    tracked = names("diff", "--name-only", "--relative", "HEAD") or names("diff", "--name-only", "--relative")
+    return tracked + names("ls-files", "--others", "--exclude-standard")
+
+
 def truncate(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
@@ -74,6 +85,8 @@ def build_fields(args: argparse.Namespace, config: dict, root: Path) -> dict:
         "completed_work": redact(completed),
         "remaining_work": redact(read_arg(args.remaining_work).strip() or "(entire objective)"),
         "relevant_files": "\n".join(f"- `{f}`" for f in files) or "(not identified)",
+        "project_rules": redact(doc_rules.section(root, files + changed_names(root)).partition("\n")[2].strip())
+        or "(none)",
         "git_diff": redact(truncate(git_diff(root), MAX_DIFF_CHARS)),
         "test_output": redact(truncate(read_arg(args.test_output).strip(), MAX_TEST_CHARS)) or "(none)",
         "test_command": commands.get("test") or "(not configured)",

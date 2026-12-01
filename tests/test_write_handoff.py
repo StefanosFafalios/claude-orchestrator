@@ -55,3 +55,35 @@ def test_handoff_outside_git_and_bad_task_id(project):
     assert "## Do not redo\n(none recorded)" in text
     assert main(["--task-id", "../escape", "--objective", "x", "--task-route", "trivial",
                  "--source-engine", "codex", "--target-engine", "claude"]) == 2
+
+
+def _rules(project):
+    rules = project / "docs" / "agents" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "py.md").write_text('---\npaths:\n  - "**/*.py"\n---\nPY RULE\n')
+    (rules / "js.md").write_text('---\npaths:\n  - "**/*.js"\n---\nJS RULE\n')
+
+
+def _handoff(project, *extra):
+    git(project, "init", "-q")
+    assert main(["--task-id", "r1", "--objective", "x", "--task-route", "standard", "--source-engine", "claude",
+                 "--target-engine", "codex", *extra]) == 0
+    return (project / ".claude" / "orchestrator" / "handoffs" / "r1.md").read_text()
+
+
+def test_handoff_carries_matching_rules(project):
+    _rules(project)
+    text = _handoff(project, "--relevant-file", "app.py")
+    assert "## Project rules" in text and "PY RULE" in text and "JS RULE" not in text
+    constraints = text.split("## Constraints")[1].split("## Output contract")[0]
+    assert "docs/agents/rules/" in constraints
+
+
+def test_handoff_rules_follow_the_diff(project):
+    _rules(project)
+    (project / "lib.js").write_text("x\n")
+    assert "JS RULE" in _handoff(project)
+
+
+def test_handoff_without_rules_says_none(project):
+    assert "## Project rules\n(none)" in _handoff(project)
