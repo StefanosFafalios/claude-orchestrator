@@ -28,7 +28,8 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the
 MODES = ("block", "report", "off")
 DEFAULTS = {
     "stop_hook": "block", "docs": [], "ref_docs": [], "roots": [], "allow_missing": [],
-    "ignore": ["*.lock", "package-lock.json", "CHANGELOG*", ".claude/orchestrator/*"],
+    "ignore": ["*.lock", "package-lock.json", "CHANGELOG*", ".claude/orchestrator/*", ".claude/engine-state.json",
+               ".claude/orchestrator.config.json"],
     "uncovered_ignore": ["tests/*", "test/*", "*/test_*", "test_*", "*_test.*", "*.spec.*", "*/migrations/*",
                          "*.lock", "package-lock.json"],
     "generic_basenames": ["__init__", "__main__", "index", "main", "utils", "util", "helpers", "common", "types",
@@ -66,12 +67,16 @@ def settings(config: dict | None) -> dict:
     return out
 
 
-def _git(root: Path, *args: str, stdin: str | None = None, check: bool = True) -> str:
+def _run_git(root: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
     try:
-        r = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=30)
+        return subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=30)
     except FileNotFoundError as exc:
         raise GitError("git not found") from exc
+
+
+def _git(root: Path, *args: str, stdin: str | None = None, check: bool = True) -> str:
+    r = _run_git(root, *args, stdin=stdin)
     if check and r.returncode != 0:
         raise GitError(r.stderr.strip()[:200] or f"git {args[0]} failed")
     return r.stdout
@@ -202,8 +207,16 @@ def _added_text(root: Path, base: str, doc: str, status: str) -> str | None:
     """The lines this change added to ``doc``; ``None`` means the whole doc is new."""
     if status == "A":
         return None
-    out = _git(root, "diff", "-U0", "--no-color", base, "--", doc, check=False)
+    out = _git(root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", base, "--", doc, check=False)
     return "\n".join(line[1:] for line in out.splitlines() if line.startswith("+") and not line.startswith("+++"))
+
+
+def _ignored(root: Path, paths: list) -> set:
+    """The paths git ignores. One call; a fatal error (a path beyond a symlink) retries them one by one."""
+    r = _run_git(root, "check-ignore", "--stdin", "-z", stdin="\0".join(paths) + "\0")
+    if r.returncode > 1 and len(paths) > 1:
+        return set().union(*(_ignored(root, [p]) for p in paths))
+    return set(_split(r.stdout))
 
 
 def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict, base: str = "HEAD") -> list:
@@ -223,8 +236,7 @@ def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict,
         index = _suffixes(universe)
         missing = [m for m in missing if m[2] not in index and not _matches(m[2], opts["allow_missing"])]
     if missing:
-        listed = "\0".join(sorted({m[2] for m in missing})) + "\0"
-        ignored = set(_split(_git(root, "check-ignore", "--stdin", "-z", stdin=listed, check=False)))
+        ignored = _ignored(root, sorted({m[2] for m in missing}))
         missing = [m for m in missing if m[2] not in ignored]
     added = {d: _added_text(root, base, d, changed[d]) for d in {m[0] for m in missing} if d in changed}
 

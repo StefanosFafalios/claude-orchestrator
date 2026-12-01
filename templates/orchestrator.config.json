@@ -59,7 +59,9 @@
       "*.lock",
       "package-lock.json",
       "CHANGELOG*",
-      ".claude/orchestrator/*"
+      ".claude/orchestrator/*",
+      ".claude/engine-state.json",
+      ".claude/orchestrator.config.json"
     ],
     "uncovered_ignore": [
       "tests/*",

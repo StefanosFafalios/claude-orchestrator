@@ -318,3 +318,25 @@ def test_many_changed_files_stay_fast(git_repo):
     result = run(git_repo)
     assert time.monotonic() - start < 1.5
     assert ("AGENTS.md", "gen/f7.py", "names") in review(result)
+
+
+def test_external_diff_does_not_hide_an_added_citation(git_repo, monkeypatch):
+    monkeypatch.setenv("GIT_EXTERNAL_DIFF", "echo")
+    commit(git_repo, {"AGENTS.md": "Hi\n"})
+    write(git_repo, {"AGENTS.md": "Hi\nSee `scripts/gone.py`.\n"})
+    assert dead(run(git_repo)) == {("AGENTS.md", "scripts/gone.py", True)}
+
+
+def test_symlinked_token_does_not_break_the_ignore_check(git_repo):
+    import os
+    commit(git_repo, {".gitignore": "build/\n", "real/x.py": "x = 1\n",
+                      "AGENTS.md": "See `build/out.js` and `alnk/missing.py`.\n"})
+    os.symlink("real", git_repo / "alnk")
+    commit(git_repo, {})
+    assert {e["path"] for e in run(git_repo)["dead_paths"]} == {"alnk/missing.py"}
+
+
+def test_orchestrator_state_files_are_not_code(git_repo):
+    commit(git_repo, {"AGENTS.md": "Hi\n"})
+    write(git_repo, {".claude/engine-state.json": "{}", ".claude/orchestrator.config.json": "{}"})
+    assert run(git_repo)["changed_code"] == []
