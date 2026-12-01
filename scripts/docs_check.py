@@ -38,6 +38,9 @@ IDENTIFIER_STEM = re.compile(r"[_\-0-9]|.[A-Z]")  # a bare stem must look like a
 TICKED = re.compile(r"`([^`]+)`")
 OWNERSHIP_HEADING = re.compile(r"^## Doc ownership[ \t]*$", re.M)
 WRITTEN_FROM = re.compile(r"^Written from (.*)$", re.M)
+LINK = re.compile(r"\]\(([^)\s]+)\)")
+PATHLIKE = re.compile(r"[A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*(?:/|\.[A-Za-z0-9]{1,8})")
+NOT_A_PATH = ("*", "<", ">", "{", "}", "...", " ", "$", "http", "#", "(", "@")
 
 
 class GitError(Exception):
@@ -148,6 +151,54 @@ def ownership(root: Path, docs: list) -> tuple:
     return rules, warnings
 
 
+def path_tokens(text: str) -> list:
+    """Backticked tokens and link targets that look like repo paths (no globs, placeholders, URLs or home paths)."""
+    out = []
+    for token in TICKED.findall(text) + LINK.findall(text):
+        if token.startswith("./"):
+            token = token[2:]
+        if token.startswith(("~", "/")) or any(bad in token for bad in NOT_A_PATH) or not PATHLIKE.fullmatch(token):
+            continue
+        if token not in out:
+            out.append(token)
+    return out
+
+
+def _suffixes(universe) -> set:
+    """Every trailing suffix of every listed file, and of each of its directories (with a trailing ``/``)."""
+    out = set()
+    for path in universe:
+        parts = path.split("/")
+        for i in range(len(parts)):
+            out.add("/".join(parts[i:]))
+            out.update("/".join(parts[i:j]) + "/" for j in range(i + 1, len(parts)))
+    return out
+
+
+def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict) -> list:
+    removed = [p for p, status in changed.items() if status == "D"]
+    missing = []  # (doc, token)
+    for doc in docs:
+        text = _read(root, doc)
+        for token in path_tokens(text or ""):
+            bases = [root, root / Path(doc).parent] + [root / r for r in opts["roots"]]
+            if not any((b / token).exists() for b in bases):
+                missing.append((doc, token))
+    if missing:
+        index = _suffixes(universe)
+        missing = [(d, t) for d, t in missing if t not in index and not _matches(t, opts["allow_missing"])]
+    if missing:
+        listed = "\0".join(sorted({t for _, t in missing})) + "\0"
+        ignored = set(_split(_git(root, "check-ignore", "--stdin", "-z", stdin=listed, check=False)))
+        missing = [(d, t) for d, t in missing if t not in ignored]
+
+    def gone(token: str) -> bool:
+        return any(r == token or r.endswith("/" + token) or (token.endswith("/") and (r.startswith(token) or "/" + token in r))
+                   for r in removed)
+
+    return [{"doc": d, "path": t, "related": d in changed or gone(t)} for d, t in missing]
+
+
 def _empty(base: str, skipped: str | None = None) -> dict:
     result = {"base": base, "changed_code": [], "docs_modified": [], "docs_to_review": [], "dead_paths": [],
               "uncovered": [], "warnings": []}
@@ -191,4 +242,6 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     result["uncovered"] = [p for p in result["changed_code"] if p not in covered and not _matches(p, opts["uncovered_ignore"])]
     result["docs_to_review"] = [{"doc": d, "path": p, "why": why} for (d, p), why in sorted(found.items())
                                 if d not in changed]
+    docs = sorted(p for p in universe if _matches(p, doc_globs))
+    result["dead_paths"] = dead_paths(root, docs, universe, changed, opts)
     return result

@@ -182,3 +182,51 @@ def test_ownership_pattern_covers_regardless_of_status(git_repo):
     write(git_repo, {"src/lonely.py": "x = 2\n"})
     result = run(git_repo)
     assert result["uncovered"] == [] and result["docs_to_review"] == []
+
+
+def test_path_tokens_filter():
+    text = ("`scripts/a.py` `docs/agents/` `./x/y.md` [t](docs/b.md) `a.py` `scripts/*.py` `<dir>/x.py` "
+            "`{a,b}/c.py` `a/.../b.py` `my dir/a.py` `$HOME/a.py` `https://x.io/a.py` `a/b.md#h` "
+            "`f(a/b.py)` `@docs/AI_CONTEXT.md` `~/a/b.py` `/etc/a.conf`")
+    assert docs_check.path_tokens(text) == ["scripts/a.py", "docs/agents/", "x/y.md", "docs/b.md"]
+
+
+def dead(result):
+    return {(e["doc"], e["path"], e["related"]) for e in result["dead_paths"]}
+
+
+def test_dead_path_is_reported_and_related_when_the_doc_changed(git_repo):
+    commit(git_repo, {"AGENTS.md": "Hi\n"})
+    write(git_repo, {"AGENTS.md": "See `scripts/gone.py`.\n"})
+    assert dead(run(git_repo)) == {("AGENTS.md", "scripts/gone.py", True)}
+
+
+@pytest.mark.parametrize("how", ["rm", "mv"])
+def test_dead_path_related_when_this_change_deleted_it(git_repo, how):
+    commit(git_repo, {"scripts/old.py": "x = 1\n" * 20, "AGENTS.md": "See `scripts/old.py`.\n"})
+    git(git_repo, *(["rm", "-q", "scripts/old.py"] if how == "rm" else ["mv", "scripts/old.py", "scripts/new.py"]))
+    assert dead(run(git_repo)) == {("AGENTS.md", "scripts/old.py", True)}
+
+
+def test_old_dead_path_in_untouched_doc_is_unrelated(git_repo):
+    commit(git_repo, {"AGENTS.md": "See `scripts/nope.py`.\n"})
+    assert dead(run(git_repo)) == {("AGENTS.md", "scripts/nope.py", False)}
+
+
+def test_existing_paths_are_fine(git_repo):
+    commit(git_repo, {"src/pkg/mod.py": "x = 1\n", "pkg/sub/x.py": "x = 1\n", "scripts/route_engine/x.py": "x = 1\n",
+                      "AGENTS.md": "See `pkg/mod.py`, `route_engine/x.py` and `scripts/route_engine/`.\n",
+                      "pkg/AI_CONTEXT.md": "See `sub/x.py`.\n"})
+    assert run(git_repo, roots=["src"])["dead_paths"] == []
+
+
+def test_gitignored_and_allowed_paths_are_fine(git_repo):
+    commit(git_repo, {".gitignore": "build/\n", "AGENTS.md": "See `build/out.js` and `gen/a.py`.\n"})
+    assert run(git_repo, allow_missing=["gen/*"])["dead_paths"] == []
+
+
+def test_deleted_doc_is_not_read(git_repo):
+    commit(git_repo, {"docs/agents/old.md": "See `scripts/x.py`.\n"})
+    git(git_repo, "rm", "-q", "docs/agents/old.md")
+    result = run(git_repo)
+    assert result["docs_modified"] == ["docs/agents/old.md"] and result["dead_paths"] == []
