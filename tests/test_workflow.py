@@ -231,6 +231,24 @@ def test_out_of_scope_docs_edit_needs_human_review(repo, write_config, monkeypat
     assert result["requires_human_review"] is True
 
 
+def doc_updater_rules():
+    return (ROOT / "agents" / "doc-updater.md").read_text().split("---\n", 2)[2].split("\n## Reporting")[0].strip()
+
+
+def test_doc_updater_works_from_the_report():
+    rules = doc_updater_rules()
+    for text in ("docs-sync report", "docs_to_review", "dead_paths", '"verified"', '"user_docs"', "docs/agents/"):
+        assert text in rules, text
+
+
+def test_docs_agents_edit_is_in_scope():
+    import re
+    source = (ROOT / "workflows" / "smart-task.js").read_text()
+    scope = re.compile(re.search(r"^const DOC_SCOPE = /(.*)/$", source, re.M).group(1))
+    assert scope.search("docs/agents/rules/sql.md") and scope.search("pkg/AI_CONTEXT.md")
+    assert not scope.search("app.py") and not scope.search("docs/guide.md")
+
+
 def test_doc_updater_usage_limit_on_openrouter_marks_it_and_the_task_continues(repo, write_config, monkeypatch, fake_openrouter):
     fake_openrouter.key_data["limit_remaining"] = 0  # the runner refuses with exit 42
     openrouter_docs(write_config, monkeypatch)
