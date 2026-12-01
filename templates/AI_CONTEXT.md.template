@@ -1,12 +1,45 @@
 # Project overview
 
-Describe the project here.
+Describe the project here. This file is loaded in every session by every agent: keep it short and
+put reference material in docs/agents/, listed in the docs table below.
+
+## Working routine
+
+1. Name the scopes (directories and packages) the task touches.
+2. If docs/agents/change-recipes.md has a recipe for this kind of change, follow it and read the
+   sections it names.
+3. Read the rules in docs/agents/rules/ whose `paths:` match the files you will change.
+4. Implement the change.
+5. Lint and test with the commands below.
+6. Run the plugin's docs check and fix the docs it lists.
+7. Commit the code and its docs together.
+
+## Docs
+
+| Doc | Read when | How |
+|---|---|---|
+| This file | every session | whole |
+
+Add a row for each doc you create in docs/agents/.
 
 ## Commands
 
 - Test: {{test}}
 - Lint: {{lint}}
 - Typecheck: {{typecheck}}
+
+## Keeping docs current
+
+- A code change and the doc update it needs ship together; code whose docs are stale is not
+  ready for review.
+- Edit the sentence or table row that went stale. No dated notes, change history or TODOs: a
+  fact is either written down or removed.
+- Derive counts and lists (files, enum members, config keys, tests) from the code again; never
+  adjust them from memory.
+- A doc found stale while working on a task is fixed in that task's change, whoever made it stale.
+- When a file is added, moved, renamed or deleted, fix every doc that names it in the same change.
+- Never touch a doc only to silence the docs check; when a listed doc needs nothing, say
+  "verified unchanged".
 
 ## Conventions
 

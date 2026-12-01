@@ -37,6 +37,7 @@ def doc_rules(path):
 def test_doc_rules_match():
     shipped = doc_rules(ROOT / "skills" / "cost-aware-orchestration" / "references" / "coding-standards.md")
     assert shipped and shipped == doc_rules(ROOT / "docs" / "AI_CONTEXT.md")
+    assert doc_rules(ROOT / "templates" / "AI_CONTEXT.md.template") == shipped
 
 
 def test_command_and_session_handle_every_step_status():

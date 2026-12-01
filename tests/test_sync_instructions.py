@@ -282,3 +282,16 @@ def test_common_sections_and_owner_permissions(tmp_path):
     assert common.read_text().count('identical') == 1
     assert '## Moved from CLAUDE.md\n\ntext' in common.read_text()
     assert common.stat().st_mode & 0o600 == 0o600
+
+
+def test_template_is_a_router_without_dead_paths(tmp_path):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import docs_check
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    run(tmp_path, "--apply")
+    text = (tmp_path / "docs/AI_CONTEXT.md").read_text()
+    for heading in ("## Working routine", "## Docs", "## Commands", "## Keeping docs current"):
+        assert heading in text, heading
+    assert "{{" not in text and len(text.splitlines()) <= 60
+    (tmp_path / "docs/AI_CONTEXT.md").write_text(text + "\nSee `docs/gone.md`.\n")  # the check does run here
+    assert [d["path"] for d in docs_check.check(tmp_path)["dead_paths"]] == ["docs/gone.md"]
