@@ -189,6 +189,11 @@ syntax (`$ARGUMENTS`, `!` shell lines, `@file`) are listed for you to check unde
 checks out symlinks as plain files (Windows without symlink support), Claude gets no shared rules
 or skills.
 
+Every session loads the shared `AI_CONTEXT.md` in full, so `/setup` offers to split one over 150 lines
+into a short router (a working routine and a table of which doc to read when) plus reference docs in
+`docs/agents/` and path-scoped rules. A `docs/agents/change-recipes.md` gives each common kind of change
+its file checklist; the scout returns the matching one.
+
 ## Example commands
 
 ```text
@@ -344,7 +349,7 @@ headroom across the engines that can serve one. Because identity is per model, n
 engine, "same model" and "at least as capable" are decided correctly across engines.
 Override any row in your project config. The shipped defaults are a starting point, not a
 requirement. Maintainers refresh them with the repo-only `review-models` skill
-(`.claude/skills/review-models/`), which is not shipped with the plugin.
+(`.agents/skills/review-models/`, linked from `.claude/skills/`), which is not shipped with the plugin.
 
 ## Web research
 

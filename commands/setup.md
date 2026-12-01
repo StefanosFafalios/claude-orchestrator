@@ -5,7 +5,7 @@ allowed-tools: Bash, Read
 
 Set up the cost-aware orchestrator. Run each check, report the result in one line, and
 ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`, `AGENTS.md`, their common files and backups),
-`.gitignore` in the project, and `~/.claude/settings.json`, and only with the user's yes.
+`.gitignore`, `docs/agents/`, `.agents/` and `.codex/` in the project, and `~/.claude/settings.json`, and only with the user's yes.
 
 1. **Python**: `python3 --version` (3.11+ recommended, 3.8+ works).
 
@@ -64,6 +64,18 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. List every `conflict` (left untouched)
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
    it with `--apply` and report any failed action.
+
+   When the root common file is over 150 lines, offer to split it into a router and reference docs, so
+   every session loads only what every task needs. Offer it only in a git repository where
+   `git status --porcelain -- <file> docs/agents .claude/rules` prints nothing (no uncommitted changes), so the split is the only change
+   there and `git checkout -- <file> docs/agents .claude/rules && git clean -fd docs/agents .claude/rules` undoes it. Otherwise (for
+   example right after the apply above changed the file) ask the user to commit and rerun `/setup`. The router keeps `## Working routine`, a `## Docs` table (doc, when to read it, how), the rules
+   for every change and any `## Doc ownership` table. Show a table of each section and its destination:
+   the router, a section of a `docs/agents/<doc>.md` (opening with `Read when:`), or a
+   `docs/agents/rules/<name>.md` rule with the `paths:` globs it applies to. Write only on yes: move the
+   text without rewording it and create only docs that receive content. Then run
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agent_files.py" --apply` so Claude loads the new rules and
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report`, and fix any dead path it lists.
 
 6. **OpenRouter** (optional engine): ask whether to enable it; skip on no. Never ask for or
    print the API key, and never store it in the project; only check that the variable is set.

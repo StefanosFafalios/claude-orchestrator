@@ -373,3 +373,8 @@ def test_unreadable_agent_keeps_the_report(git_repo):
     write(git_repo, {"app.py": "y\n"})
     result = run(git_repo)
     assert "skipped" not in result and review(result) == {("AGENTS.md", "app.py", "names")}
+
+
+def test_rules_are_in_the_doc_set(git_repo):
+    commit(git_repo, {"docs/agents/rules/r.md": "See `scripts/gone.py`.\n"})
+    assert ("docs/agents/rules/r.md", "scripts/gone.py") in {d[:2] for d in dead(run(git_repo))}

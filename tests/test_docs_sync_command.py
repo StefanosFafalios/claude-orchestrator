@@ -37,6 +37,7 @@ def doc_rules(path):
 def test_doc_rules_match():
     shipped = doc_rules(ROOT / "skills" / "cost-aware-orchestration" / "references" / "coding-standards.md")
     assert shipped and shipped == doc_rules(ROOT / "docs" / "AI_CONTEXT.md")
+    assert doc_rules(ROOT / "templates" / "AI_CONTEXT.md.template") == shipped
 
 
 def test_command_and_session_handle_every_step_status():
@@ -69,3 +70,30 @@ def test_setup_runs_agent_files():
     text = (ROOT / "commands" / "setup.md").read_text()
     for needle in ('scripts/agent_files.py"', "--apply", ".agents/skills", ".codex/agents"):
         assert needle in text, needle
+
+
+def test_setup_offers_the_router_split():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ("150 lines", "uncommitted", "docs/agents/rules/", "paths:", "without rewording",
+                   'agent_files.py"', 'docs_check.py" report', "## Working routine"):
+        assert needle in text, needle
+
+
+def test_scout_returns_the_recipe_and_doc_updater_keeps_read_lines():
+    scout = (ROOT / "agents" / "scout.md").read_text()
+    assert "docs/agents/change-recipes.md" in scout and "checklist" in scout
+    assert "`Read:`" in (ROOT / "agents" / "doc-updater.md").read_text()
+
+
+def test_setup_split_is_undoable_and_says_to_rerun():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ("git status --porcelain", "git clean -fd docs/agents .claude/rules", "rerun"):
+        assert needle in text, needle
+
+
+def test_setup_scope_and_undo_cover_the_split():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    scope = text.split("---\n", 2)[2].strip().split("\n\n", 1)[0]
+    for folder in ("`docs/agents/`", "`.agents/`", "`.codex/`"):
+        assert folder in scope, folder
+    assert "git checkout -- <file> docs/agents .claude/rules && git clean -fd docs/agents .claude/rules" in text
