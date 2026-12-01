@@ -1,9 +1,13 @@
 """This repository's docs follow the router layout."""
 
+import os
+import re
+
 import doc_rules
 from conftest import ROOT
 
 ROUTER = ROOT / "docs" / "AI_CONTEXT.md"
+RECIPES = ROOT / "docs" / "agents" / "change-recipes.md"
 RULES = {"plugin-files", "hooks", "workflows", "wrappers", "agents", "tests"}
 
 
@@ -24,3 +28,26 @@ def test_rules_have_paths_and_match_their_files():
     assert "docs/agents/rules/hooks.md" in found and "docs/agents/rules/plugin-files.md" in found
     assert "docs/agents/rules/tests.md" not in found
     assert "docs/agents/rules/wrappers.md" in doc_rules.matching(ROOT, ["scripts/codex_with_fallback.sh"])["rules"]
+
+
+def test_recipes_cite_existing_sections_and_end_the_same_way():
+    recipes = re.split(r"^## \d+\. ", RECIPES.read_text(), flags=re.M)[1:]
+    assert len(recipes) == 7
+    tails = set()
+    for recipe in recipes:
+        read = re.search(r"^Read: (.*)$", recipe, re.M).group(1)
+        for path, headings in re.findall(r"`([^`]+)` \(([^)]*)\)", read):
+            text = (ROOT / path).read_text()
+            for heading in headings.split(", "):
+                assert re.search(rf"^#+ {re.escape(heading)}$", text, re.M), (path, heading)
+        steps = [line for line in recipe.strip().splitlines() if re.match(r"\d+\. ", line)]
+        tails.add(tuple(re.sub(r"^\d+\. ", "", s).split(":")[0] for s in steps[-4:]))  # lint, tests, docs check, commit
+    assert len(tails) == 1
+
+
+def test_rules_and_skills_are_linked_for_claude():
+    for rule in (ROOT / "docs/agents/rules").glob("*.md"):
+        link = ROOT / ".claude/rules" / rule.name
+        assert link.is_symlink() and link.resolve() == rule.resolve()
+    assert os.path.islink(ROOT / ".claude/skills/review-models")
+    assert "`docs/agents/change-recipes.md`" in ROUTER.read_text()

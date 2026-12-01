@@ -23,12 +23,13 @@ project's `.claude/orchestrator.config.json`.
 ## Working routine
 
 1. Name the areas the task touches (scripts, hooks, agents, commands, the workflow, routing config).
-2. Read the rules in `docs/agents/rules/` whose `paths:` match the files you change (Claude loads them
+2. Read the matching recipe in `docs/agents/change-recipes.md` and the doc sections its `Read:` line names.
+3. Read the rules in `docs/agents/rules/` whose `paths:` match the files you change (Claude loads them
    automatically; Codex and OpenRouter get them in their briefs).
-3. Implement, with an offline test for every behavior change.
-4. Run the verification commands below.
-5. Run `python3 scripts/docs_check.py report` and fix or verify every doc it lists.
-6. Commit the code and its docs together.
+4. Implement, with an offline test for every behavior change.
+5. Run the verification commands below.
+6. Run `python3 scripts/docs_check.py report` and fix or verify every doc it lists.
+7. Commit the code and its docs together.
 
 ## Docs
 
@@ -36,6 +37,7 @@ project's `.claude/orchestrator.config.json`.
 |---|---|---|
 | This file | every session | whole |
 | `docs/agents/architecture.md` | changing or explaining scripts, hooks, agents or the workflow | by section |
+| `docs/agents/change-recipes.md` | starting any change | the matching recipe |
 | `docs/agents/rules/` | editing files their `paths:` match | loaded for you; read the match otherwise |
 | `skills/cost-aware-orchestration/references/routing-policy.md` | changing routing behavior | by section |
 | `README.md` | user-visible behavior, config keys or commands change | by heading |

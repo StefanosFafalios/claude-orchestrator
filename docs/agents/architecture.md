@@ -15,7 +15,7 @@ section you need; each stands alone.
 | `workflows/smart-task.js` | Workflow-tool script behind `/smart-task` |
 | `hooks/` | `UserPromptSubmit` policy injection, `PreToolUse` dispatch guardrail, `Stop` docs sync check |
 | `scripts/` | deterministic Python routing/state/handoff logic and Bash CLI wrappers |
-| `.claude/skills/review-models/` | maintainer-only skill for reviewing routed models (not shipped) |
+| `.agents/skills/review-models/` | (linked from `.claude/skills/`) maintainer-only skill for reviewing routed models (not shipped) |
 | `templates/` | default config and handoff template |
 | `tests/` | offline pytest suite, including a Node harness for the workflow |
 

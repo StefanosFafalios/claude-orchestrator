@@ -191,7 +191,7 @@ or skills.
 
 Every session loads the shared `AI_CONTEXT.md` in full, so `/setup` offers to split one over 150 lines
 into a short router (a working routine and a table of which doc to read when) plus reference docs in
-docs/agents/ and path-scoped rules. A docs/agents/change-recipes.md gives each common kind of change
+`docs/agents/` and path-scoped rules. A `docs/agents/change-recipes.md` gives each common kind of change
 its file checklist; the scout returns the matching one.
 
 ## Example commands

@@ -20,7 +20,7 @@ Rules:
 - When `CLAUDE.md` or `AGENTS.md` only points to a shared `AI_CONTEXT.md` (the `sync_instructions.py` layout), edit the shared file; never turn a pointer back into a copy.
 - Never edit user-facing docs (README, CHANGELOG, files under `docs/` other than `docs/agents/**`), code, tests or config.
 - Describe only what the diff shows; never invent behavior.
-- When you rename a heading in docs/agents/, rename it in every `Read:` line that cites it.
+- When you rename a heading in `docs/agents/`, rename it in every `Read:` line that cites it.
 - Use Bash only to read: `git diff`, `git log`, `git status`.
 - Never commit.
 
