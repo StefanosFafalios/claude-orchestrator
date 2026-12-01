@@ -1032,3 +1032,38 @@ def test_an_earlier_runs_research_is_not_added_to_the_briefs(repo, write_config)
     scenario["args"]["task_id"] = "stale"
     run(repo, scenario)
     assert "STALEMARK" not in (run_dir / "tasks/t1.md").read_text()
+
+
+def stale_agents_doc(repo, monkeypatch):
+    for key, value in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}.items():
+        monkeypatch.setenv(key, value)
+    (repo / "AGENTS.md").write_text("The parser lives in `app.py`.\n")
+    (repo / "app.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "AGENTS.md", "app.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "c"], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 2\n")
+
+
+VERIFIED = {"changed": False, "files": [], "verified": ["AGENTS.md"], "user_docs": ["README.md"], "reason": "x"}
+
+
+def test_docs_pass_starts_from_the_docs_check_report(repo, write_config, monkeypatch):
+    write_config({"engines": {"codex": False}})
+    stale_agents_doc(repo, monkeypatch)
+    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=VERIFIED)})
+    [docs] = [c for c in out["calls"] if c["label"] == "docs"]
+    assert "docs-report.json" in docs["prompt"]
+    report = json.loads((repo / ".claude/orchestrator/runs" / out["result"]["task_id"] / "docs-report.json").read_text())
+    assert {"doc": "AGENTS.md", "path": "app.py", "why": "names"} in report["docs_to_review"]
+    assert out["result"]["docs"] == {"engine": "claude", "changed": False, "files": [],
+                                     "verified": ["AGENTS.md"], "user_docs": ["README.md"]}
+
+
+def test_docs_pass_without_a_report_still_runs(repo, write_config, monkeypatch):
+    write_config({"engines": {"codex": False}, "docs_sync": {"stop_hook": "loud"}})
+    stale_agents_doc(repo, monkeypatch)
+    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    [docs] = [c for c in out["calls"] if c["label"] == "docs"]
+    assert "docs-report.json" not in docs["prompt"]
+    assert any("docs report unavailable" in line for line in out["logs"])

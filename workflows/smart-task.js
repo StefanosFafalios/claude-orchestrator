@@ -922,10 +922,20 @@ if (records.length) await bash(records.join(' && '), 'record-result', 'Finalize'
 // Docs: once the work passed tests and review, a cheap pass keeps the AI instruction docs current.
 let docs = { engine: 'none', changed: false, files: [] }
 
+// The docs pass's lists, when it returns them: what it checked and left alone, and README-type docs for a human.
+const docsLists = d => Object.fromEntries(['verified', 'user_docs']
+  .filter(k => d && Array.isArray(d[k]) && d[k].length).map(k => [k, d[k].map(String)]))
+
 async function docsPass() {
   const changed = result.files_changed || []
-  const brief = `Task (${ROUTE}): ${TASK}\nSummary: ${result.summary}\nFiles changed: ${changed.join(', ')}\n` +
+  let brief = `Task (${ROUTE}): ${TASK}\nSummary: ${result.summary}\nFiles changed: ${changed.join(', ')}\n` +
     'The changes are uncommitted: read them with git diff HEAD and git status.'
+  // The deterministic report names the docs to check; it stays on disk, never relayed through bash().
+  const reportPath = `${RUN}/docs-report.json`
+  const rep = await bash(`mkdir -p ${q(RUN)}; ${PY('docs_check.py')} report > ${q(reportPath)}; code=$?; ` +
+    `[ $code -le 1 ] || rm -f ${q(reportPath)}; exit $code`, 'docs:report', 'Docs')
+  if (rep.exit_code === 0 || rep.exit_code === 1) brief += `\nStart from the docs-sync report at ${reportPath}.`
+  else log(`docs report unavailable (exit ${rep.exit_code}); doc-updater checks without it`)
   const dr = await routeRole('docs', [], 'Docs')
   if (dr.engine === 'none' || dr.scope === 'single_atomic_task' || dr.requires_human_review) {
     log(`docs skipped: ${dr.engine === 'none' ? dr.reason : `${dr.engine} is constrained`}`)
@@ -944,7 +954,7 @@ async function docsPass() {
       try { d = parseJson(s.answer, 'docs') } catch (e) { /* no JSON: fall back to the files it changed */ }
       const touched = s.files_changed || []
       const files = d && Array.isArray(d.files) ? d.files : touched
-      docs = { engine: s.engine, changed: d ? Boolean(d.changed) : files.length > 0, files }
+      docs = { engine: s.engine, changed: d ? Boolean(d.changed) : files.length > 0, files, ...docsLists(d) }
       // The scope is enforced only by the prompt and the docs pass runs after review: any reported or
       // changed file outside it needs a human.
       const outside = [...new Set([...files, ...touched])].map(f => String(f).replace(/^\.\//, '')).filter(f => !DOC_SCOPE.test(f))
@@ -961,7 +971,7 @@ async function docsPass() {
   const d = await agent(brief, {
     agentType: `${PLUGIN}:doc-updater`, label: 'docs', phase: 'Docs', schema: DOCS_SCHEMA, model: tier.model, effort: tier.effort,
   })
-  if (d) docs = { engine: 'claude', changed: Boolean(d.changed), files: d.files || [] }
+  if (d) docs = { engine: 'claude', changed: Boolean(d.changed), files: d.files || [], ...docsLists(d) }
   else log('doc updater failed; docs unchecked')
 }
 
