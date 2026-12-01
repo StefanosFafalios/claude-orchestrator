@@ -282,3 +282,39 @@ def test_this_repository_has_no_dead_paths():
     result = docs_check.check(ROOT, config={"docs_sync": json.loads(TEMPLATE.read_text())["docs_sync"]})
     assert result["dead_paths"] == [] and result["warnings"] == []
     assert time.monotonic() - start < 1
+
+
+def test_plain_mv_leaves_a_dead_path(git_repo):
+    commit(git_repo, {"scripts/old.py": "x = 1\n", "AGENTS.md": "See `scripts/old.py`.\n"})
+    (git_repo / "scripts/old.py").rename(git_repo / "scripts/new.py")
+    assert dead(run(git_repo)) == {("AGENTS.md", "scripts/old.py", True)}
+
+
+def test_parent_relative_token_does_not_break_the_ignore_check(git_repo):
+    commit(git_repo, {".gitignore": "build/\n", "README.md": "x\n",
+                      "AGENTS.md": "See `../nowhere/x.md` and `build/out.js`.\n",
+                      "pkg/AI_CONTEXT.md": "See `../README.md`.\n"})
+    assert run(git_repo)["dead_paths"] == []
+
+
+def test_old_dead_line_in_an_edited_doc_is_unrelated(git_repo):
+    commit(git_repo, {"AGENTS.md": "Specs go in `docs/specs/YYYY-topic.md`.\n"})
+    write(git_repo, {"AGENTS.md": "Specs go in `docs/specs/YYYY-topic.md`.\nNew line.\n"})
+    assert dead(run(git_repo)) == {("AGENTS.md", "docs/specs/YYYY-topic.md", False)}
+
+
+def test_names_through_dot_slash_and_a_variable_prefix(git_repo):
+    commit(git_repo, {"scripts/a.py": "x = 1\n", "scripts/b.py": "x = 1\n",
+                      "AGENTS.md": "Run `./scripts/a.py` or `${CLAUDE_PLUGIN_ROOT}/scripts/b.py`.\n"})
+    write(git_repo, {"scripts/a.py": "x = 2\n", "scripts/b.py": "x = 2\n"})
+    assert review(run(git_repo)) == {("AGENTS.md", "scripts/a.py", "names"), ("AGENTS.md", "scripts/b.py", "names")}
+
+
+def test_many_changed_files_stay_fast(git_repo):
+    import time
+    commit(git_repo, {"AGENTS.md": "Prose about `gen/f7.py` and other things. " * 2500})
+    write(git_repo, {f"gen/f{i}.py": "x = 1\n" for i in range(2000)})
+    start = time.monotonic()
+    result = run(git_repo)
+    assert time.monotonic() - start < 1.5
+    assert ("AGENTS.md", "gen/f7.py", "names") in review(result)

@@ -155,3 +155,11 @@ def test_hooks_json_registers_stop():
     [entry] = [h for group in stop for h in group["hooks"]]
     assert entry == {"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/docs_sync_stop.py"',
                      "timeout": 10}
+
+
+def test_state_directory_ignores_itself(git_repo):  # noqa: F811
+    stale(git_repo)
+    hook(git_repo, {"session_id": "s1"})
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=git_repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert "docs-sync" not in status

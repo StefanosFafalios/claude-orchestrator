@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,6 +38,7 @@ LIST_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, list)]
 DOC_GLOBS = ("AI_CONTEXT.md", "*/AI_CONTEXT.md", "CLAUDE.md", "*/CLAUDE.md", "AGENTS.md", "*/AGENTS.md",
              "docs/agents/*.md", ".claude/skills/*/SKILL.md", ".claude/agents/*.md")
 PLUGIN_GLOBS = ("skills/*/SKILL.md", "agents/*.md", "commands/*.md")  # doc-updater's scope for a plugin project
+RUN = re.compile(r"[A-Za-z0-9_./-]+")  # a maximal path-like run of text: names match only at its start
 IDENTIFIER_STEM = re.compile(r"[_\-0-9]|.[A-Z]")  # a bare stem must look like an identifier, not a word
 TICKED = re.compile(r"`([^`]+)`")
 OWNERSHIP_HEADING = re.compile(r"^## Doc ownership[ \t]*$", re.M)
@@ -78,12 +81,19 @@ def _split(out: str) -> list[str]:
     return [p for p in out.split("\0") if p]
 
 
+@functools.lru_cache(maxsize=None)
+def _glob_rx(globs: tuple):
+    return re.compile("|".join(fnmatch.translate(g) for g in globs)) if globs else None
+
+
 def _matches(path: str, globs) -> bool:
-    return any(fnmatch.fnmatchcase(path, g) for g in globs)
+    rx = _glob_rx(tuple(globs))  # one compiled regex per glob list: the universe can be 100k paths
+    return bool(rx and rx.match(path))
 
 
-def changed_files(root: Path, base: str) -> dict[str, str]:
-    """``{path: status}`` with status ``A``, ``D`` or ``M``; a rename or copy gives its old path ``D`` and new ``A``."""
+def changed_files(root: Path, base: str) -> tuple:
+    """``({path: status}, resolved base)``; status ``A``, ``D`` or ``M``, a rename or copy gives its old path ``D``
+    and its new one ``A``."""
     if base == "HEAD" and not _git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).strip():
         base = EMPTY_TREE
     fields = _split(_git(root, "diff", "--name-status", "-z", "-M", "--relative", base))
@@ -101,7 +111,7 @@ def changed_files(root: Path, base: str) -> dict[str, str]:
             i += 2
     for path in _split(_git(root, "ls-files", "-z", "--others", "--exclude-standard")):
         changed[path] = "A"
-    return changed
+    return changed, base
 
 
 def _candidates(path: str, generic: set) -> list[str]:
@@ -116,9 +126,20 @@ def _candidates(path: str, generic: set) -> list[str]:
     return out
 
 
-def _pattern(candidates: list[str]) -> re.Pattern:
-    alternatives = "|".join(re.escape(c) for c in sorted(set(candidates), key=len, reverse=True))
-    return re.compile(rf"(?<![A-Za-z0-9_./-])(?:{alternatives})(?![A-Za-z0-9_])")
+def _named(text: str, lookup: dict) -> set:
+    """Changed paths whose candidate starts a path-like run of ``text`` and ends at a non-identifier character.
+
+    ``./`` and ``${VAR}/`` prefixes are skipped. One pass over the text, whatever the number of changed files."""
+    found: set = set()
+    for m in RUN.finditer(text):
+        run = m.group()
+        if run.startswith("./"):
+            run = run[2:]
+        elif run.startswith("/") and text[m.start() - 1:m.start()] == "}":
+            run = run[1:]
+        for end in [i for i, c in enumerate(run) if c in "./-"] + [len(run)]:
+            found |= lookup.get(run[:end], set())
+    return found
 
 
 def _read(root: Path, rel: str) -> str | None:
@@ -177,28 +198,44 @@ def _suffixes(universe) -> set:
     return out
 
 
-def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict) -> list:
+def _added_text(root: Path, base: str, doc: str, status: str) -> str | None:
+    """The lines this change added to ``doc``; ``None`` means the whole doc is new."""
+    if status == "A":
+        return None
+    out = _git(root, "diff", "-U0", "--no-color", base, "--", doc, check=False)
+    return "\n".join(line[1:] for line in out.splitlines() if line.startswith("+") and not line.startswith("+++"))
+
+
+def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict, base: str = "HEAD") -> list:
     removed = [p for p, status in changed.items() if status == "D"]
-    missing = []  # (doc, token)
+    missing = []  # (doc, token as written, path relative to the project root)
     for doc in docs:
-        text = _read(root, doc)
-        for token in path_tokens(text or ""):
+        for token in path_tokens(_read(root, doc) or ""):
+            key = token
+            if ".." in token.split("/"):
+                key = os.path.normpath(os.path.join(os.path.dirname(doc), token)).replace(os.sep, "/")
+                if key.split("/")[0] == "..":
+                    continue  # outside the project: nothing here can say whether it exists
             bases = [root, root / Path(doc).parent] + [root / r for r in opts["roots"]]
             if not any((b / token).exists() for b in bases):
-                missing.append((doc, token))
+                missing.append((doc, token, key))
     if missing:
         index = _suffixes(universe)
-        missing = [(d, t) for d, t in missing if t not in index and not _matches(t, opts["allow_missing"])]
+        missing = [m for m in missing if m[2] not in index and not _matches(m[2], opts["allow_missing"])]
     if missing:
-        listed = "\0".join(sorted({t for _, t in missing})) + "\0"
+        listed = "\0".join(sorted({m[2] for m in missing})) + "\0"
         ignored = set(_split(_git(root, "check-ignore", "--stdin", "-z", stdin=listed, check=False)))
-        missing = [(d, t) for d, t in missing if t not in ignored]
+        missing = [m for m in missing if m[2] not in ignored]
+    added = {d: _added_text(root, base, d, changed[d]) for d in {m[0] for m in missing} if d in changed}
 
     def gone(token: str) -> bool:
         return any(r == token or r.endswith("/" + token) or (token.endswith("/") and (r.startswith(token) or "/" + token in r))
                    for r in removed)
 
-    return [{"doc": d, "path": t, "related": d in changed or gone(t)} for d, t in missing]
+    def introduced(doc: str, token: str) -> bool:  # the change wrote this citation (a new doc, or an added line)
+        return doc in added and (added[doc] is None or token in path_tokens(added[doc]))
+
+    return [{"doc": d, "path": t, "related": introduced(d, t) or gone(k)} for d, t, k in missing]
 
 
 def _empty(base: str, skipped: str | None = None) -> dict:
@@ -214,8 +251,9 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     opts = settings(load_config(root) if config is None else config)
     try:
         _git(root, "rev-parse", "--show-toplevel")
-        changed = changed_files(root, base)
+        changed, resolved = changed_files(root, base)
         universe = set(_split(_git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")))
+        universe -= {p for p, status in changed.items() if status == "D"}  # deleted with plain rm or mv
     except GitError as exc:
         return _empty(base, str(exc))
     doc_globs = list(DOC_GLOBS) + opts["docs"]
@@ -227,14 +265,17 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     result["changed_code"] = sorted(p for p in changed if not _matches(p, ref_globs)
                                     and not p.endswith(".md") and not _matches(p, opts["ignore"]))
     generic = set(opts["generic_basenames"])
-    patterns = {p: _pattern(_candidates(p, generic)) for p in result["changed_code"]}
+    lookup: dict = {}  # candidate -> the changed paths it names
+    for path in result["changed_code"]:
+        for candidate in _candidates(path, generic):
+            lookup.setdefault(candidate, set()).add(path)
+    refs = sorted(p for p in universe if _matches(p, ref_globs))
+    docs = [p for p in refs if _matches(p, doc_globs)]
     found: dict = {}  # (doc, path) -> why; the first reason wins
-    for doc in sorted(p for p in universe if _matches(p, ref_globs)):
-        text = _read(root, doc)
-        for path, rx in patterns.items():
-            if text is not None and rx.search(text):
-                found.setdefault((doc, path), "names")
-    rules, result["warnings"] = ownership(root, sorted(p for p in universe if _matches(p, doc_globs)))
+    for doc in refs:
+        for path in sorted(_named(_read(root, doc) or "", lookup)):
+            found.setdefault((doc, path), "names")
+    rules, result["warnings"] = ownership(root, docs)
     covered = {path for path in result["changed_code"] if any(fnmatch.fnmatchcase(path, g) for g, _, _ in rules)}
     for path in result["changed_code"]:
         for glob, mode, doc in rules:
@@ -244,9 +285,8 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
     result["uncovered"] = [p for p in result["changed_code"] if p not in covered and not _matches(p, opts["uncovered_ignore"])]
     result["docs_to_review"] = [{"doc": d, "path": p, "why": why} for (d, p), why in sorted(found.items())
                                 if d not in changed]
-    docs = sorted(p for p in universe if _matches(p, doc_globs))
     result["doc_count"] = len(docs)
-    result["dead_paths"] = dead_paths(root, docs, universe, changed, opts)
+    result["dead_paths"] = dead_paths(root, docs, universe, changed, opts, resolved)
     return result
 
 

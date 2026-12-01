@@ -86,6 +86,9 @@ def _out(reason: str, notes: list) -> dict:
 
 def _save(directory: Path, session: str, state: dict) -> None:
     directory.mkdir(parents=True, exist_ok=True)
+    ignore = directory / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")  # session state never shows in git status
     tmp = directory / f".{session}.tmp"
     tmp.write_text(json.dumps(state), encoding="utf-8")
     os.replace(tmp, directory / f"{session}.json")
