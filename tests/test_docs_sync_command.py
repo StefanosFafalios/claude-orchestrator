@@ -89,3 +89,11 @@ def test_setup_split_is_undoable_and_says_to_rerun():
     text = (ROOT / "commands" / "setup.md").read_text()
     for needle in ("git status --porcelain", "git clean -fd docs/agents .claude/rules", "rerun"):
         assert needle in text, needle
+
+
+def test_setup_scope_and_undo_cover_the_split():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    scope = text.split("---\n", 2)[2].strip().split("\n\n", 1)[0]
+    for folder in ("`docs/agents/`", "`.agents/`", "`.codex/`"):
+        assert folder in scope, folder
+    assert "git checkout -- <file> docs/agents .claude/rules && git clean -fd docs/agents .claude/rules" in text

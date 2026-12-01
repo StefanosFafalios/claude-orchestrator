@@ -5,7 +5,7 @@ description: Use when reviewing which OpenRouter/Claude/Codex models the plugin 
 
 # Review models
 
-Maintainer-only (lives in this repo's `.claude/skills/`, not shipped). Updates the capability
+Maintainer-only (lives in this repo's `.agents/skills/`, linked from `.claude/skills/`, not shipped). Updates the capability
 map in `templates/orchestrator.config.json`:
 
 - `models`: canonical model id -> `{score, engines: {claude|codex|openrouter: name}}`

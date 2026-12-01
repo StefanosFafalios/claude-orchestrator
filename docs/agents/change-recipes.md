@@ -69,11 +69,13 @@ Read: `docs/agents/architecture.md` (Engine state and routing), `skills/cost-awa
 2. `scripts/model_map.py` when the row format or resolution changes.
 3. `tests/test_model_map.py`, `tests/test_route_engine.py`, `tests/test_task_types.py`.
 4. `skills/cost-aware-orchestration/references/routing-policy.md` and the `README.md` routing tables.
-5. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
-6. Tests: `python3 -m pytest -q tests/test_model_map.py tests/test_route_engine.py tests/test_task_types.py`,
+5. A model or score change goes through the `review-models` skill: it sets `map_meta.reviewed` and records the
+   decision in its log.
+6. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
+7. Tests: `python3 -m pytest -q tests/test_model_map.py tests/test_route_engine.py tests/test_task_types.py`,
    then `python3 -m pytest -q`.
-7. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-8. Commit the code and its docs together.
+8. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
+9. Commit the code and its docs together.
 
 ## 6. Add a config key (config, scripts, setup, tests, docs)
 

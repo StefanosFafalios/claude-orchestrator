@@ -64,3 +64,9 @@ def test_agent_recipe_names_every_agent_list_and_hook_timeouts_come_from_hooks_j
     assert "hooks/scripts/validate_agent_dispatch.py" in recipe and "scripts/model_map.py" in recipe
     assert "5 s" not in (ROOT / "docs/agents/rules/hooks.md").read_text()
     assert "(5)" not in RECIPES.read_text()
+
+
+def test_routing_recipe_runs_the_model_review_and_skill_names_its_home():
+    recipe = re.search(r"^## 5\. .*?(?=^## 6\.)", RECIPES.read_text(), re.M | re.S).group(0)
+    assert "map_meta.reviewed" in recipe and "review-models" in recipe
+    assert "`.agents/skills/`" in (ROOT / ".agents/skills/review-models/SKILL.md").read_text()
