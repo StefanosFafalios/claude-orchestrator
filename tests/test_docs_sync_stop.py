@@ -168,3 +168,7 @@ def test_state_directory_ignores_itself(git_repo):  # noqa: F811
 def test_block_message_names_the_command():
     assert "/cost-aware-orchestrator:docs-sync" in docs_sync_stop.DOCS_MESSAGE
     assert docs_sync_stop.DOCS_MESSAGE.endswith("This list blocks once.")
+
+
+def test_block_message_keeps_the_agent_fallback():
+    assert "doc-updater" in docs_sync_stop.DOCS_MESSAGE

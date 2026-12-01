@@ -44,14 +44,14 @@
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q tests/test_workflow.py -k "works_from_the_report or docs_agents_edit"`
+Run: `python3 -m pytest -q tests/test_workflow.py -k "works_from_the_report or docs_agents_edit"`
 Expected: FAIL (text missing; `docs/agents/x.md` out of scope)
 
 - [ ] **Step 3: Rewrite the rules.** In `agents/doc-updater.md` add `docs/agents/**/*.md` to the scope, add a "Docs-sync report" paragraph (spec Design 1) and change the return line to the contract above; paste the same body into `DOC_RULES`; add `verified` and `user_docs` (string arrays) to `DOCS_SCHEMA.properties`; extend `DOC_SCOPE` with `|^docs\/agents\/.+\.md$`.
 
 - [ ] **Step 4: Run the docs tests**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q tests/test_workflow.py -k "doc"`
+Run: `python3 -m pytest -q tests/test_workflow.py -k "doc"`
 Expected: all pass, including the verbatim test
 
 - [ ] **Step 5: Commit** `git commit -m "Have doc-updater work from the docs-sync report"`
@@ -71,14 +71,14 @@ Expected: all pass, including the verbatim test
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q tests/test_workflow.py -k "docs_pass"`
+Run: `python3 -m pytest -q tests/test_workflow.py -k "docs_pass"`
 Expected: FAIL (no report path in the prompt)
 
 - [ ] **Step 3: Implement.** At the start of `docsPass`, one `bash()` call: `mkdir -p <RUN>; python3 <plugin>/scripts/docs_check.py report > <RUN>/docs-report.json; code=$?; [ $code -le 1 ] || rm -f <RUN>/docs-report.json; exit $code` (paths through `q()`); exit 0 or 1 appends `\nStart from the docs-sync report at <path>.` to the brief, otherwise log `docs report unavailable (exit N)`. Copy `verified` and `user_docs` into `docs` when non-empty, for both the Claude and the external-engine branch.
 
 - [ ] **Step 4: Run the workflow tests**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q tests/test_workflow.py`
+Run: `python3 -m pytest -q tests/test_workflow.py`
 Expected: all pass
 
 - [ ] **Step 5: Commit** `git commit -m "Pass the docs-sync report to the smart-task docs phase"`
@@ -97,7 +97,7 @@ Expected: all pass
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q tests/test_docs_sync_command.py tests/test_docs_sync_stop.py -k "command or session or names_the"`
+Run: `python3 -m pytest -q tests/test_docs_sync_command.py tests/test_docs_sync_stop.py -k "command or session or names_the"`
 Expected: FAIL (file missing, text missing)
 
 - [ ] **Step 3: Write the command, the step and the message** per spec Design 3, 4 and 7. Commands reference plugin files only through `${CLAUDE_PLUGIN_ROOT}`.
@@ -118,14 +118,14 @@ Expected: FAIL (file missing, text missing)
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q tests/test_docs_sync_command.py`
+Run: `python3 -m pytest -q tests/test_docs_sync_command.py`
 Expected: FAIL
 
 - [ ] **Step 3: Write the step, the rules (spec Design 5 and 6), the README lines for `/docs-sync` and the `docs` result fields, and bump the version to 0.21.0.**
 
 - [ ] **Step 4: Verify everything**
 
-Run: `~/anaconda3/bin/python3 -m pytest -q && ruff check . && shellcheck scripts/*.sh && python3 scripts/docs_check.py report; echo "exit=$?"`
+Run: `python3 -m pytest -q && ruff check . && shellcheck scripts/*.sh && python3 scripts/docs_check.py report; echo "exit=$?"`
 Expected: all pass; `exit=0` (or only docs this branch already updated)
 
 - [ ] **Step 5: Commit** `git commit -m "Ship the doc rules and offer docs sync in setup" -m "Refs #16"` (with the spec and plan files)

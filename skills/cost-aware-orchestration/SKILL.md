@@ -118,9 +118,9 @@ Workflow:
     the final summary to `.claude/orchestrator/results/<task-id>.md`. When a nontrivial
     task passed its tests and review without needing a human, run `--role docs` last. First
     `mkdir -p .claude/orchestrator/runs/<task-id> && python3 "<scripts>/docs_check.py" report > .claude/orchestrator/runs/<task-id>/docs-report.json`
-    (exit 0 or 1 wrote a report, 2 none), then the docs step with "Start from the docs-sync
-    report at <that path>." in the brief: `doc-updater` on Claude, or the engine's wrapper with
-    `workspace-write` and the `doc-updater` rules in the prompt. It updates only AI instruction
+    (exit 0 or 1 wrote a report; on 2, `rm -f` that file and go on without it), then the docs step with "Start from the docs-sync
+    report at <that path>." in the brief: `doc-updater` on Claude; for Codex and OpenRouter the runner adds the
+    `doc-updater` rules itself, so never paste them into the brief. It updates only AI instruction
     docs, when needed; relay its `user_docs` (README-type docs it never edits) to the user.
 
 All delegated work follows `references/coding-standards.md`. The full routing table is

@@ -48,3 +48,12 @@ def test_command_and_session_handle_every_step_status():
 
 def test_readme_doc_updates_mention_docs_agents():
     assert "docs/agents/" in (ROOT / "README.md").read_text().split("**Doc updates.**", 1)[1].split("\n\n", 1)[0]
+
+
+def test_review_round_two_wording():
+    step = re.search(r"^16\. .*?(?=^\S|\Z)", SKILL.read_text(), re.M | re.S).group(0)
+    assert "never paste" in step and "rm -f" in step
+    rules = (ROOT / "agents" / "doc-updater.md").read_text()
+    assert "a dead path in any other doc" in rules
+    text = COMMAND.read_text()
+    assert "`failed`" in text and "date -u +%Y%m%d%H%M%S" in text and "starts with a letter or digit" in text
