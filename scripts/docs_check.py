@@ -35,6 +35,9 @@ DOC_GLOBS = ("AI_CONTEXT.md", "*/AI_CONTEXT.md", "CLAUDE.md", "*/CLAUDE.md", "AG
              "docs/agents/*.md", ".claude/skills/*/SKILL.md", ".claude/agents/*.md")
 PLUGIN_GLOBS = ("skills/*/SKILL.md", "agents/*.md", "commands/*.md")  # doc-updater's scope for a plugin project
 IDENTIFIER_STEM = re.compile(r"[_\-0-9]|.[A-Z]")  # a bare stem must look like an identifier, not a word
+TICKED = re.compile(r"`([^`]+)`")
+OWNERSHIP_HEADING = re.compile(r"^## Doc ownership[ \t]*$", re.M)
+WRITTEN_FROM = re.compile(r"^Written from (.*)$", re.M)
 
 
 class GitError(Exception):
@@ -120,6 +123,31 @@ def _read(root: Path, rel: str) -> str | None:
         return None
 
 
+def ownership(root: Path, docs: list) -> tuple:
+    """``([(glob, "AD"|"M", doc)], warnings)`` from ``## Doc ownership`` tables and ``Written from`` lines."""
+    rules, warnings = [], []
+    for doc in docs:
+        text = _read(root, doc) or ""
+        for line in WRITTEN_FROM.findall(text):
+            rules += [(path + "*" if path.endswith("/") else path, "M", doc) for path in TICKED.findall(line)]
+        heading = OWNERSHIP_HEADING.search(text)
+        if not heading:
+            continue
+        section = text[heading.end():].split("\n## ", 1)[0]
+        for line in section.splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
+            if len(cells) < 3 or "`" not in cells[0]:
+                continue  # prose, the header or the separator row
+            glob = TICKED.fullmatch(cells[0])
+            mode = cells[1].strip("`")
+            owners = TICKED.findall(cells[2])
+            if not glob or mode not in ("AD", "M") or not owners:
+                warnings.append(f"{doc}: ownership row skipped: {line.strip()[:120]}")
+                continue
+            rules += [(glob.group(1), mode, owner) for owner in owners]
+    return rules, warnings
+
+
 def _empty(base: str, skipped: str | None = None) -> dict:
     result = {"base": base, "changed_code": [], "docs_modified": [], "docs_to_review": [], "dead_paths": [],
               "uncovered": [], "warnings": []}
@@ -147,11 +175,20 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
                                     and not p.endswith(".md") and not _matches(p, opts["ignore"]))
     generic = set(opts["generic_basenames"])
     patterns = {p: _pattern(_candidates(p, generic)) for p in result["changed_code"]}
-    reviews = []
-    for doc in sorted(p for p in universe if _matches(p, ref_globs) and p not in changed):
+    found: dict = {}  # (doc, path) -> why; the first reason wins
+    for doc in sorted(p for p in universe if _matches(p, ref_globs)):
         text = _read(root, doc)
-        if text is None:
-            continue
-        reviews += [{"doc": doc, "path": path, "why": "names"} for path, rx in patterns.items() if rx.search(text)]
-    result["docs_to_review"] = reviews
+        for path, rx in patterns.items():
+            if text is not None and rx.search(text):
+                found.setdefault((doc, path), "names")
+    rules, result["warnings"] = ownership(root, sorted(p for p in universe if _matches(p, doc_globs)))
+    covered = {path for path in result["changed_code"] if any(fnmatch.fnmatchcase(path, g) for g, _, _ in rules)}
+    for path in result["changed_code"]:
+        for glob, mode, doc in rules:
+            if fnmatch.fnmatchcase(path, glob) and (mode == "M" or changed[path] in "AD"):
+                found.setdefault((doc, path), "owns")
+    covered |= {path for _, path in found}
+    result["uncovered"] = [p for p in result["changed_code"] if p not in covered and not _matches(p, opts["uncovered_ignore"])]
+    result["docs_to_review"] = [{"doc": d, "path": p, "why": why} for (d, p), why in sorted(found.items())
+                                if d not in changed]
     return result

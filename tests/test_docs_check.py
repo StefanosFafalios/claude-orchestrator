@@ -134,3 +134,51 @@ def test_project_in_a_repo_subdirectory(git_repo, monkeypatch):
 def test_bad_settings_raise(bad):
     with pytest.raises(ConfigError):
         docs_check.settings({"docs_sync": bad})
+
+
+OWNERSHIP = "# Context\n\n## Doc ownership\n\n| Change | On | Docs |\n|---|---|---|\n{rows}\n\n## Next\n"
+
+
+def test_ownership_table_ad_fires_only_on_add_delete_rename(git_repo):
+    rows = "| `scripts/*.py` | `AD` | `docs/AI_CONTEXT.md` |"
+    commit(git_repo, {"scripts/old.py": "x = 1\n", "docs/AI_CONTEXT.md": OWNERSHIP.format(rows=rows)})
+    write(git_repo, {"scripts/old.py": "x = 2\n"})
+    assert run(git_repo)["docs_to_review"] == []
+    write(git_repo, {"scripts/new.py": "y = 1\n"})
+    assert review(run(git_repo)) == {("docs/AI_CONTEXT.md", "scripts/new.py", "owns")}
+
+
+def test_ownership_table_m_fires_on_any_change(git_repo):
+    rows = "| `hooks/*` | M | `README.md` |"
+    commit(git_repo, {"hooks/x.py": "x = 1\n", "README.md": "Hi\n", "AGENTS.md": OWNERSHIP.format(rows=rows)})
+    write(git_repo, {"hooks/x.py": "x = 2\n"})
+    assert review(run(git_repo)) == {("README.md", "hooks/x.py", "owns")}
+
+
+def test_written_from_line_owns_its_sources(git_repo):
+    commit(git_repo, {"scripts/model_map/a.py": "x = 1\n",
+                      "docs/agents/routing.md": "# Routing\n\nWritten from `scripts/route_engine.py`, `scripts/model_map/`\n"})
+    write(git_repo, {"scripts/model_map/a.py": "x = 2\n"})
+    assert review(run(git_repo)) == {("docs/agents/routing.md", "scripts/model_map/a.py", "owns")}
+
+
+def test_bad_ownership_row_is_a_warning(git_repo):
+    rows = "| `scripts/*.py` | X | `AGENTS.md` |"
+    commit(git_repo, {"scripts/a.py": "x = 1\n", "AGENTS.md": OWNERSHIP.format(rows=rows)})
+    write(git_repo, {"scripts/a.py": "x = 2\n"})
+    result = run(git_repo)
+    assert len(result["warnings"]) == 1 and result["docs_to_review"] == []
+
+
+def test_uncovered_lists_code_no_doc_covers(git_repo):
+    commit(git_repo, {"src/lonely.py": "x = 1\n", "tests/test_lonely.py": "x = 1\n", "AGENTS.md": "Hi\n"})
+    write(git_repo, {"src/lonely.py": "x = 2\n", "tests/test_lonely.py": "x = 2\n"})
+    assert run(git_repo)["uncovered"] == ["src/lonely.py"]
+
+
+def test_ownership_pattern_covers_regardless_of_status(git_repo):
+    rows = "| `src/*.py` | AD | `AGENTS.md` |"
+    commit(git_repo, {"src/lonely.py": "x = 1\n", "AGENTS.md": OWNERSHIP.format(rows=rows)})
+    write(git_repo, {"src/lonely.py": "x = 2\n"})
+    result = run(git_repo)
+    assert result["uncovered"] == [] and result["docs_to_review"] == []
