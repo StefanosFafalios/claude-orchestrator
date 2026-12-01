@@ -187,3 +187,8 @@ def test_stale_mirrors_block_once():
 def test_missing_stale_mirrors_key_is_empty():
     out, _ = docs_sync_stop.decide(result(docs=[("B.md", "x.py")]), FRESH, "block")
     assert out["decision"] == "block" and "agent_files" not in out["reason"]
+
+
+def test_mirror_fix_only_regenerates_agents():
+    res = dict(result(), stale_mirrors=[{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}])
+    assert "--apply --kind agent" in docs_sync_stop.decide(res, FRESH, "block")[0]["reason"]

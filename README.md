@@ -184,7 +184,7 @@ Nested `AI_CONTEXT.md` files (package rules) reach Codex and OpenRouter briefs t
 files the brief names. `scripts/doc_rules.py match FILE...` prints the rules and nested contexts for
 some files. The docs check reports a generated Codex agent that no longer matches its Claude file,
 and the `Stop` hook blocks on it once. Conflicts (the same name on both sides, a hand-written Codex
-agent, a nested command) are reported and never touched; commands and skills that use Claude-only
+agent, a nested command, a managed folder that is itself a link) are reported and never touched; commands and skills that use Claude-only
 syntax (`$ARGUMENTS`, `!` shell lines, `@file`) are listed for you to check under Codex. Where git
 checks out symlinks as plain files (Windows without symlink support), Claude gets no shared rules
 or skills.

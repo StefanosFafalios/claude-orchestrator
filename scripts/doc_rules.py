@@ -90,6 +90,15 @@ def _safe(path: str) -> bool:
     return bool(path) and not path.startswith("/") and "\\" not in path and ".." not in path.split("/")
 
 
+def _inside(root: Path, path: Path) -> bool:
+    """False for a file a link takes out of the project, so no outside text reaches a brief."""
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def matching(root: Path, files: list) -> dict:
     """``{"rules": [...], "contexts": [...]}``: rules whose globs match a file (or that have none) and the nested
     ``AI_CONTEXT.md`` files of the scopes (directories with an ``AGENTS.md`` or ``CLAUDE.md``) holding a file."""
@@ -97,6 +106,8 @@ def matching(root: Path, files: list) -> dict:
     files = [f for f in files if _safe(f)]
     rules = []
     for path in sorted((root / RULES_DIR).glob("*.md")):
+        if not _inside(root, path):
+            continue
         globs = rule_globs(path)
         if globs is None or any(glob_match(g, f) for g in globs for f in files):
             rules.append(path.relative_to(root).as_posix())
@@ -105,7 +116,7 @@ def matching(root: Path, files: list) -> dict:
         parts = f.split("/")[:-1]
         for n in range(1, len(parts) + 1):
             directory = root.joinpath(*parts[:n])
-            if (directory / "AI_CONTEXT.md").is_file() and any(
+            if (directory / "AI_CONTEXT.md").is_file() and _inside(root, directory / "AI_CONTEXT.md") and any(
                     (directory / name).exists() for name in ("AGENTS.md", "CLAUDE.md")):
                 contexts.add("/".join(parts[:n]) + "/AI_CONTEXT.md")
     return {"rules": rules, "contexts": sorted(contexts)}

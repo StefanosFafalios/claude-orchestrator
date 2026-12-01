@@ -79,3 +79,17 @@ def test_cli_match(tmp_path):
     out = subprocess.run([sys.executable, str(ROOT / "scripts/doc_rules.py"), "match", "pkg/a.py"], cwd=tmp_path,
                          capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == doc_rules.matching(tmp_path, ["pkg/a.py"])
+
+
+def test_links_out_of_the_root_are_skipped(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.md").write_text("SECRET\n")
+    (outside / "AI_CONTEXT.md").write_text("OUTSIDE CONTEXT\n")
+    (outside / "AGENTS.md").write_text("x\n")
+    root = tmp_path / "root"
+    (root / "docs/agents/rules").mkdir(parents=True)
+    (root / "docs/agents/rules/x.md").symlink_to(outside / "secret.md")
+    (root / "sub").symlink_to(outside)
+    assert doc_rules.matching(root, ["sub/a.py"]) == {"rules": [], "contexts": []}
+    assert doc_rules.section(root, ["sub/a.py"]) == ""

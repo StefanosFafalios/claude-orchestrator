@@ -176,3 +176,42 @@ def test_stale_mirrors(tmp_path):
     assert agent_files.stale_mirrors(tmp_path) == [
         {"source": ".claude/agents/n.md", "target": ".codex/agents/n.toml"},
         {"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}]
+
+
+def test_symlinked_managed_dir_is_a_conflict(tmp_path):
+    shared = tmp_path / "shared"
+    _write(shared, "s/SKILL.md", "---\nname: s\ndescription: s\n---\n")
+    root = tmp_path / "root"
+    (root / ".claude").mkdir(parents=True)
+    (root / ".claude/skills").symlink_to(shared)
+    plan = agent_files.plan(root)
+    assert [(a["action"], a["source"]) for a in plan] == [("conflict", ".claude/skills")]
+    agent_files.apply(root, plan)
+    assert (shared / "s/SKILL.md").is_file() and not (shared / "s").is_symlink()
+
+
+def test_unreadable_files_warn_instead_of_crashing(tmp_path):
+    (tmp_path / ".claude/agents").mkdir(parents=True)
+    (tmp_path / ".claude/agents/bad.md").write_bytes(b"\xff\xfe bad")
+    (tmp_path / ".claude/commands").mkdir(parents=True)
+    (tmp_path / ".claude/commands/bad.md").write_bytes(b"\xff\xfe bad")
+    warned = {a["source"] for a in agent_files.plan(tmp_path) if a["action"] == "warn"}
+    assert warned == {".claude/agents/bad.md", ".claude/commands/bad.md"}
+    assert agent_files.stale_mirrors(tmp_path) == []
+
+
+def test_mkdir_failure_continues(tmp_path):
+    _write(tmp_path, "docs/agents/rules/a.md", "A\n")
+    _write(tmp_path, ".claude/skills/s/SKILL.md", "---\nname: s\ndescription: s\n---\n")
+    (tmp_path / ".claude/rules").write_text("a file where the folder should be\n")
+    results = _apply(tmp_path)
+    assert [r["ok"] for r in results if r["action"] == "link"] == [False]
+    assert (tmp_path / ".agents/skills/s/SKILL.md").is_file()
+
+
+def test_kind_filter_limits_the_plan(tmp_path, capsys):
+    _write(tmp_path, "docs/agents/rules/a.md", "A\n")
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    assert [a["kind"] for a in agent_files.plan(tmp_path, kinds={"agent"})] == ["agent"]
+    assert agent_files.main(["--root", str(tmp_path), "--apply", "--kind", "agent"]) == 0
+    assert (tmp_path / ".codex/agents/r.toml").exists() and not os.path.lexists(tmp_path / ".claude/rules/a.md")

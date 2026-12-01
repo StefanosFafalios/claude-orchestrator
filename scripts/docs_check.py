@@ -305,7 +305,10 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
                                 if d not in changed]
     result["doc_count"] = len(docs)
     result["dead_paths"] = dead_paths(root, docs, universe, changed, opts, resolved)
-    result["stale_mirrors"] = agent_files.stale_mirrors(root)
+    try:
+        result["stale_mirrors"] = agent_files.stale_mirrors(root)
+    except (OSError, ValueError):  # never lose the rest of the report over a mirror
+        pass
     return result
 
 

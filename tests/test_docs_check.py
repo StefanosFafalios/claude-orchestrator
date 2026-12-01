@@ -364,3 +364,12 @@ def test_mirror_links_are_not_code(git_repo):
     result = run(git_repo)
     assert not {".claude/skills/s", ".codex/agents/r.toml"} & set(result["changed_code"])
     assert {(d["doc"], d["path"]) for d in result["dead_paths"]} == {(".agents/skills/s/SKILL.md", "missing/file.py")}
+
+
+def test_unreadable_agent_keeps_the_report(git_repo):
+    commit(git_repo, {"AGENTS.md": "See `app.py`.\n", "app.py": "x\n"})
+    (git_repo / ".claude/agents").mkdir(parents=True, exist_ok=True)
+    (git_repo / ".claude/agents/bad.md").write_bytes(b"\xff\xfe")
+    write(git_repo, {"app.py": "y\n"})
+    result = run(git_repo)
+    assert "skipped" not in result and review(result) == {("AGENTS.md", "app.py", "names")}

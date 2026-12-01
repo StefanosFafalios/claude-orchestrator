@@ -32,7 +32,7 @@ DOCS_MESSAGE = ("Docs sync required: the changed code is described in these docs
                 "update what the change made stale, then state which docs were updated and which were verified unchanged. This list blocks once.")
 AGENT_FILES = Path(__file__).resolve().parents[2] / "scripts" / "agent_files.py"
 MIRROR_MESSAGE = ("Generated Codex agents no longer match their Claude agent files. Run "
-                  f"`python3 \"{AGENT_FILES}\" --apply` to regenerate them. This list blocks once.")
+                  f"`python3 \"{AGENT_FILES}\" --apply --kind agent` to regenerate them. This list blocks once.")
 DEAD_MESSAGE = ("Docs sync required: these docs cite paths that no longer exist. Correct each path to the file's "
                 "new location, or restore the file if it was removed by mistake.")
 
