@@ -20,6 +20,10 @@ from engine_state import project_dir
 RULES, CLAUDE_RULES = "docs/agents/rules", ".claude/rules"
 SKILLS, CLAUDE_SKILLS = ".agents/skills", ".claude/skills"
 COMMANDS = ".claude/commands"
+AGENTS, CODEX_AGENTS = ".claude/agents", ".codex/agents"
+HEADER = "# Generated from {} by agent_files.py; edit that file."
+HEADER_RE = re.compile(r"# Generated from (\S+) by agent_files\.py; edit that file\.")
+EFFORTS = ("low", "medium", "high")
 CLAUDE_ONLY = re.compile(r"\$ARGUMENTS|\$[1-9]\b|^!`|(?:^|\s)@[\w./-]+", re.M)
 
 
@@ -47,6 +51,78 @@ def as_skill(name: str, text: str) -> str:
     if _field(front, "name"):
         return text
     return "\n".join(["---", f"name: {name}"] + (front or []) + ["---"]) + "\n" + body
+
+
+def codex_agent(source_rel: str, text: str) -> str | None:
+    """The Codex agent TOML for a Claude agent file; ``None`` when it has no ``description``.
+
+    The Claude model is left out (Claude model names mean nothing to Codex, so the agent inherits Codex's model).
+    JSON strings are valid TOML basic strings.
+    """
+    front, body = _front(text)
+    description = _field(front, "description")
+    if not description:
+        return None
+    effort = _field(front, "effort")
+    lines = [HEADER.format(source_rel), f"name = {json.dumps(_field(front, 'name') or Path(source_rel).stem, ensure_ascii=False)}",
+             f"description = {json.dumps(description, ensure_ascii=False)}"]
+    if effort in EFFORTS:
+        lines.append(f"model_reasoning_effort = {json.dumps(effort)}")
+    lines.append(f"developer_instructions = {json.dumps(body, ensure_ascii=False)}")
+    return "\n".join(lines) + "\n"
+
+
+def _generated_source(path: Path) -> str | None:
+    """The source a generated TOML names in its header, ``None`` for a hand-written file."""
+    try:
+        match = HEADER_RE.fullmatch(path.read_text(encoding="utf-8").split("\n", 1)[0])
+    except (OSError, UnicodeDecodeError):
+        return None
+    return match.group(1) if match else None
+
+
+def _agent_files(root: Path):
+    """``(source rel, target rel, wanted TOML or None)`` per Claude agent, and the generated TOMLs by target."""
+    sources = sorted((root / AGENTS).glob("*.md")) if (root / AGENTS).is_dir() else []
+    pairs = []
+    for path in sources:
+        rel = path.relative_to(root).as_posix()
+        pairs.append((rel, f"{CODEX_AGENTS}/{path.stem}.toml", codex_agent(rel, path.read_text(encoding="utf-8"))))
+    generated = {}
+    for path in sorted((root / CODEX_AGENTS).glob("*.toml")) if (root / CODEX_AGENTS).is_dir() else []:
+        source = _generated_source(path)
+        if source:
+            generated[path.relative_to(root).as_posix()] = source
+    return pairs, generated
+
+
+def _agent_plan(root: Path) -> list:
+    pairs, generated = _agent_files(root)
+    actions = []
+    for source, target, wanted in pairs:
+        path = root / target
+        if wanted is None:
+            actions.append(_act("agent", "warn", source, target, "no description; no Codex agent is generated"))
+        elif path.exists() and target not in generated:
+            actions.append(_act("agent", "conflict", target, target, "a hand-written Codex agent"))
+        elif not path.exists() or path.read_text(encoding="utf-8") != wanted:
+            actions.append(_act("agent", "generate", source, target))
+    for target, source in generated.items():
+        if not (root / source).is_file():
+            actions.append(_act("agent", "remove", target, target))
+    return actions
+
+
+def stale_mirrors(root: Path) -> list:
+    """Generated Codex agents that differ from what ``--apply`` would write now, once any has been generated."""
+    pairs, generated = _agent_files(root)
+    if not generated:
+        return []
+    stale = [{"source": s, "target": t} for s, t, wanted in pairs if wanted is not None
+             and (t in generated or not (root / t).exists())
+             and (not (root / t).exists() or (root / t).read_text(encoding="utf-8") != wanted)]
+    stale += [{"source": s, "target": t} for t, s in generated.items() if not (root / s).is_file()]
+    return sorted(stale, key=lambda e: e["target"])
 
 
 def _write(path: Path, text: str) -> None:
@@ -150,7 +226,7 @@ def plan(root: Path) -> list:
         if name not in converting and skill.is_file() and not any(a["source"] == f"{SKILLS}/{name}" for a in skill_actions) \
                 and as_skill(name, skill.read_text(encoding="utf-8")) != skill.read_text(encoding="utf-8"):
             skill_actions.append(_act("skill", "add_name", shared, shared))
-    return actions + skill_actions
+    return actions + skill_actions + _agent_plan(root)
 
 
 def _do(root: Path, act: dict) -> None:
@@ -165,6 +241,8 @@ def _do(root: Path, act: dict) -> None:
         os.unlink(target)
     elif act["action"] == "add_name":
         _write(target, as_skill(target.parent.name, target.read_text(encoding="utf-8")))
+    elif act["action"] == "generate":
+        _write(target, codex_agent(act["source"], source.read_text(encoding="utf-8")))
     elif act["action"] == "convert":
         name = source.stem
         _write(target, as_skill(name, source.read_text(encoding="utf-8")))

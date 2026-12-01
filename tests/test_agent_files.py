@@ -116,3 +116,63 @@ def test_cli_dry_run_changes_nothing(tmp_path, capsys):
     assert "link rule docs/agents/rules/a.md -> .claude/rules/a.md" in capsys.readouterr().out
     assert not os.path.lexists(tmp_path / ".claude/rules/a.md")
     assert agent_files.main(["--root", str(tmp_path / "missing")]) == 2
+
+
+AGENT = "---\nname: r\ndescription: Reviews\neffort: high\nmodel: sonnet\n---\nBe terse.\n"
+
+
+def _toml(text):
+    try:
+        import tomllib
+    except ImportError:  # Python before 3.11
+        tomllib = __import__("pytest").importorskip("tomli")
+    return tomllib.loads(text)
+
+
+def test_agent_toml_generated(tmp_path):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    assert ("agent", "generate", ".codex/agents/r.toml") in _actions(tmp_path)
+    _apply(tmp_path)
+    text = (tmp_path / ".codex/agents/r.toml").read_text()
+    assert text.split("\n")[0] == "# Generated from .claude/agents/r.md by agent_files.py; edit that file."
+    assert _toml(text) == {"name": "r", "description": "Reviews", "model_reasoning_effort": "high",
+                           "developer_instructions": "Be terse.\n"}
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_generated_toml_parses():
+    text = agent_files.codex_agent(".claude/agents/q.md",
+                                   '---\nname: q\ndescription: a "q" \\ b\n---\nsay """ and\ttab\n')
+    assert _toml(text)["description"] == 'a "q" \\ b'
+    assert _toml(text)["developer_instructions"] == 'say """ and\ttab\n'
+    assert agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\n---\nbody\n") is None
+
+
+def test_hand_written_toml_is_a_conflict(tmp_path):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _write(tmp_path, ".codex/agents/r.toml", 'name = "mine"\n')
+    assert ("agent", "conflict", ".codex/agents/r.toml") in _actions(tmp_path)
+    _apply(tmp_path)
+    assert (tmp_path / ".codex/agents/r.toml").read_text() == 'name = "mine"\n'
+
+
+def test_orphan_toml_removed(tmp_path):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _apply(tmp_path)
+    (tmp_path / ".claude/agents/r.md").unlink()
+    assert _actions(tmp_path) == [("agent", "remove", ".codex/agents/r.toml")]
+    _apply(tmp_path)
+    assert not (tmp_path / ".codex/agents/r.toml").exists()
+
+
+def test_stale_mirrors(tmp_path):
+    assert agent_files.stale_mirrors(tmp_path) == []
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    assert agent_files.stale_mirrors(tmp_path) == []  # nothing generated yet: the project has not opted in
+    _apply(tmp_path)
+    assert agent_files.stale_mirrors(tmp_path) == []
+    _write(tmp_path, ".claude/agents/r.md", AGENT.replace("Be terse.", "Be brief."))
+    _write(tmp_path, ".claude/agents/n.md", "---\nname: n\ndescription: N\n---\nx\n")
+    assert agent_files.stale_mirrors(tmp_path) == [
+        {"source": ".claude/agents/n.md", "target": ".codex/agents/n.toml"},
+        {"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}]

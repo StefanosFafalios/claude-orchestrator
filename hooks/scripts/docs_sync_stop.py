@@ -30,6 +30,9 @@ STATE_DAYS = 7
 DOCS_MESSAGE = ("Docs sync required: the changed code is described in these docs. Run "
                 "`/cost-aware-orchestrator:docs-sync`, or dispatch the cheap `doc-updater` agent on the docs below, to "
                 "update what the change made stale, then state which docs were updated and which were verified unchanged. This list blocks once.")
+AGENT_FILES = Path(__file__).resolve().parents[2] / "scripts" / "agent_files.py"
+MIRROR_MESSAGE = ("Generated Codex agents no longer match their Claude agent files. Run "
+                  f"`python3 \"{AGENT_FILES}\" --apply` to regenerate them. This list blocks once.")
 DEAD_MESSAGE = ("Docs sync required: these docs cite paths that no longer exist. Correct each path to the file's "
                 "new location, or restore the file if it was removed by mistake.")
 
@@ -42,7 +45,7 @@ def _lines(entries: list) -> str:
 
 def _normal(state: dict) -> dict:
     return {"seen_docs": list(state.get("seen_docs", [])), "dead": dict(state.get("dead", {})),
-            "dead_noticed": bool(state.get("dead_noticed"))}
+            "dead_noticed": bool(state.get("dead_noticed")), "mirrors_seen": list(state.get("mirrors_seen", []))}
 
 
 def decide(result: dict, state: dict, mode: str) -> tuple:
@@ -71,6 +74,14 @@ def decide(result: dict, state: dict, mode: str) -> tuple:
     state["seen_docs"] += sorted({d["doc"] for d in new})
     if new and mode == "block":
         return _out(DOCS_MESSAGE + "\n" + _lines([f"  {d['doc']}  <-  {d['why']} {d['path']}" for d in new]), notes), state
+    mirrors = [m for m in result.get("stale_mirrors", []) if m["target"] not in state["mirrors_seen"]]
+    state["mirrors_seen"] += sorted({m["target"] for m in mirrors})
+    if mirrors and mode == "block":
+        reason = MIRROR_MESSAGE.replace(" This list", "\n" + _lines([f"  {m['target']}  <-  {m['source']}" for m in mirrors])
+                                        + "\nThis list")
+        return _out(reason, notes), state
+    if mirrors and mode == "report":
+        notes.append(f"[{PLUGIN}] {len(mirrors)} generated Codex agent mirror(s) out of date; run agent_files.py --apply.")
     if mode == "report" and (new or related):
         notes.append(f"[{PLUGIN}] docs check: {len(related)} dead path(s), {len({d['doc'] for d in new})} doc(s) "
                      "to review; see docs_check.py report.")
