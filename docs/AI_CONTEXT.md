@@ -29,7 +29,7 @@ project's `.claude/orchestrator.config.json`.
 | `commands/` | `/cost-aware-orchestrator:*` slash commands |
 | `agents/` | tiered subagents (scout, implementer, architect, reviewer, style-reviewer, researcher, doc-updater) |
 | `workflows/smart-task.js` | Workflow-tool script behind `/smart-task` |
-| `hooks/` | `UserPromptSubmit` policy injection, `PreToolUse` dispatch guardrail |
+| `hooks/` | `UserPromptSubmit` policy injection, `PreToolUse` dispatch guardrail, `Stop` docs sync check |
 | `scripts/` | deterministic Python routing/state/handoff logic and Bash CLI wrappers |
 | `.claude/skills/review-models/` | maintainer-only skill for reviewing routed models (not shipped) |
 | `templates/` | default config and handoff template |
@@ -57,6 +57,12 @@ runs each task with `step --task-id <task-id>.<tid> --parent-task-id <task-id>` 
 `--parent-task-id` repeats) and reviews once at the overall tier, or at `top_tier` when the floor raised a task
 above it. `smart-task.js` does this for its own plans and resumes an unfinished one on a rerun with the same task id
 (at the review when every task is done; `plan --next --reviewed` marks a passed review, after which a rerun plans afresh).
+`scripts/docs_check.py report [--since <ref>]` reports which instruction docs the working tree made stale: docs
+that name or own a changed code file (`## Doc ownership` tables, `Written from` lines), dead paths, and changed
+code no doc covers. The `Stop` hook `hooks/scripts/docs_sync_stop.py` runs it after every turn (`docs_sync.stop_hook`:
+`block` by default, `report`, `off`): a dead path this change caused blocks up to three times, each doc to review
+once per session; its state lives in `.claude/orchestrator/docs-sync/`. It sees only the working tree, so after
+a merge, pull or rebase run `docs_check.py report --since ORIG_HEAD`.
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window
 caps plus a `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run
@@ -91,6 +97,7 @@ OpenRouter caches are isolated with `ORCHESTRATOR_OPENROUTER_USAGE_FILE` and
   text. The dispatch guard no longer checks architect tier; the rows guide architect use.
 - Hooks must finish well under their 5 s timeout, never call `claude`, `codex` or the
   network, and degrade to a notice instead of failing the prompt.
+- The `Stop` hook prints `decision`/`reason` at the top level, or a `systemMessage` notice; it never fails the stop.
 - `additionalContext` must be nested in `hookSpecificOutput`. The dispatch guard emits
   only `deny`; compliant dispatches produce no output so user permission rules apply.
 - Wrapper exit code 42 means usage limit and nothing else; 43 (OpenRouter runner only)
@@ -143,6 +150,18 @@ These rules apply to every agent.
 - Never force-push, rewrite published history or bypass hooks (`--no-verify`) unless
   the owner explicitly asks.
 - Bump `version` in `.claude-plugin/plugin.json` for user-visible plugin changes.
+
+## Doc ownership
+
+Read by `scripts/docs_check.py`: a change matching a row makes the listed docs due for review (`AD`: only when a
+matching file is added, deleted or renamed; `M`: any change). Keep it to what each doc actually describes.
+
+| Change | On | Docs |
+|---|---|---|
+| `scripts/*.py` | AD | `docs/AI_CONTEXT.md` |
+| `hooks/*` | M | `docs/AI_CONTEXT.md`, `README.md` |
+| `workflows/smart-task.js` | M | `docs/AI_CONTEXT.md`, `commands/smart-task.md` |
+| `templates/orchestrator.config.json` | M | `README.md` |
 
 ## Orchestrated-work standards
 

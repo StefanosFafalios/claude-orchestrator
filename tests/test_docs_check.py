@@ -273,3 +273,12 @@ def test_no_git_skips(git_repo, monkeypatch, tmp_path_factory):
     monkeypatch.setenv("PATH", str(tmp_path_factory.mktemp("nobin")))
     code, out = cli("report")
     assert code == 0 and out["skipped"]
+
+
+def test_this_repository_has_no_dead_paths():
+    import time
+    from conftest import ROOT
+    start = time.monotonic()
+    result = docs_check.check(ROOT, config={"docs_sync": json.loads(TEMPLATE.read_text())["docs_sync"]})
+    assert result["dead_paths"] == [] and result["warnings"] == []
+    assert time.monotonic() - start < 1
