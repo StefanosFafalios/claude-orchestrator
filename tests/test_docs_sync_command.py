@@ -70,3 +70,16 @@ def test_setup_runs_agent_files():
     text = (ROOT / "commands" / "setup.md").read_text()
     for needle in ('scripts/agent_files.py"', "--apply", ".agents/skills", ".codex/agents"):
         assert needle in text, needle
+
+
+def test_setup_offers_the_router_split():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    for needle in ("150 lines", "uncommitted", "docs/agents/rules/", "paths:", "without rewording",
+                   'agent_files.py"', 'docs_check.py" report', "## Working routine"):
+        assert needle in text, needle
+
+
+def test_scout_returns_the_recipe_and_doc_updater_keeps_read_lines():
+    scout = (ROOT / "agents" / "scout.md").read_text()
+    assert "docs/agents/change-recipes.md" in scout and "checklist" in scout
+    assert "`Read:`" in (ROOT / "agents" / "doc-updater.md").read_text()

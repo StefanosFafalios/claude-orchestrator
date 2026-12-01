@@ -65,6 +65,17 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
    it with `--apply` and report any failed action.
 
+   When the root common file is over 150 lines, offer to split it into a router and reference docs, so
+   every session loads only what every task needs. Offer it only when the file has no uncommitted
+   changes, so `git diff` shows the split and `git checkout` undoes it; otherwise ask the user to commit
+   first. The router keeps `## Working routine`, a `## Docs` table (doc, when to read it, how), the rules
+   for every change and any `## Doc ownership` table. Show a table of each section and its destination:
+   the router, a section of a `docs/agents/<doc>.md` (opening with `Read when:`), or a
+   `docs/agents/rules/<name>.md` rule with the `paths:` globs it applies to. Write only on yes: move the
+   text without rewording it and create only docs that receive content. Then run
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agent_files.py" --apply` so Claude loads the new rules and
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report`, and fix any dead path it lists.
+
 6. **OpenRouter** (optional engine): ask whether to enable it; skip on no. Never ask for or
    print the API key, and never store it in the project; only check that the variable is set.
    1. Account: open https://openrouter.ai, sign in, then Settings -> Credits -> add credits.

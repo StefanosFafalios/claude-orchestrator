@@ -13,6 +13,8 @@ Rules:
 - Also list the project rules that apply to those files: each `docs/agents/rules/*.md`
   whose `paths:` globs match one of them (a rule without `paths:` applies to every file),
   and each nested `AI_CONTEXT.md` in a directory on their paths.
+- When docs/agents/change-recipes.md has a recipe for this kind of change, return its heading
+  and its file checklist.
 - Also return `route` (trivial, standard, complex, or critical) and a one-line
   `route_reason` based on files touched, blast radius, and sensitive areas found.
 - Do not modify files.
