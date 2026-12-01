@@ -53,9 +53,17 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    recovery on the next apply after interruption and are removed on success. The root common
    file defaults to `docs/AI_CONTEXT.md`; `--common-file PATH` overrides it. Nested
    directories use their own `AI_CONTEXT.md`. Report Claude-only local files and rules
-   directories. Ask once whether to apply the plan; on yes, run with `--apply`. For each
+   directories. Ask once whether to apply the plans; on yes, run with `--apply`. For each
    `needs_dedupe` result, show the merged common file and ask whether to remove duplicates
    and contradictions; only on yes, edit that file to resolve them.
+
+   Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agent_files.py"` (dry run) and show its plan
+   too: project rules move to `docs/agents/rules/*.md` and skills to `.agents/skills/*/`, each linked
+   back from `.claude/` so Claude and Codex both read one copy; top-level commands in
+   `.claude/commands/*.md` become skills (Claude keeps `/name`, Codex runs `$name`); Codex agents in
+   `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. List every `conflict` (left untouched)
+   and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
+   it with `--apply` and report any failed action.
 
 6. **OpenRouter** (optional engine): ask whether to enable it; skip on no. Never ask for or
    print the API key, and never store it in the project; only check that the variable is set.
