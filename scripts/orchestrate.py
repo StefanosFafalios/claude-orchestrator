@@ -21,6 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import doc_rules
 import engine_state
 import route_engine
 import write_handoff
@@ -243,7 +244,13 @@ Reply with only this JSON: {FINDINGS_FORMAT}
 <diff>
 {"".join(parts).strip() or "(no changes)"}
 </diff>
-""")
+""" + _rules_tail(root, files + write_handoff.changed_names(root)))
+
+
+def _rules_tail(root: Path, files: list) -> str:
+    """The matching project rules as a trailing prompt section, or nothing."""
+    text = doc_rules.section(root, files)
+    return redact(f"\n{text}\n") if text else ""
 
 
 def parse_findings(text: str) -> list | None:
@@ -374,7 +381,8 @@ def step(args: argparse.Namespace) -> dict:
         elif args.role == "docs":
             prompt_file = prompt_file or _write(log_dir / "prompt.md", _docs_prompt(brief))
         else:
-            prompt_file = prompt_file or _write(log_dir / "prompt.md", brief)
+            prompt_file = prompt_file or _write(log_dir / "prompt.md",
+                                                brief + _rules_tail(root, args.relevant_file or []))
         code, answer = run_wrapper(engine, routed, prompt_file, "workspace-write" if args.role in WRITES else "read-only",
                                    log_dir, env, argv)
         result["files_changed"] = changed_files(before, snapshot(root))

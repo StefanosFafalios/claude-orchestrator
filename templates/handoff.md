@@ -24,6 +24,9 @@
 ## Relevant files
 {{relevant_files}}
 
+## Project rules
+{{project_rules}}
+
 ## Current diff
 ```git
 {{git_diff}}
@@ -44,6 +47,7 @@
 - Do not broaden scope.
 - Do not store secrets or credentials.
 - Follow the project's existing code style.
+- Before editing a file, read any docs/agents/rules/*.md whose paths: match it.
 - Codex must read the project common instruction file (AGENTS.md points to it) and follow applicable nested AGENTS.md files before working.
 - Do not commit, push, or open pull requests unless the objective says to.
 - Never add agent attribution (`Co-Authored-By` trailers, "Generated with" lines) to commits or PRs.

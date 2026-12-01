@@ -389,3 +389,30 @@ def test_docs_rules_are_not_added_twice(repo, write_config):
     (repo / "brief.txt").write_text(doc_updater_rules() + "\n\nadd a parser")
     out = step(repo, role="docs")
     assert Path(out["log_dir"], "prompt.md").read_text().count("Check whether the finished task changed behavior") == 1
+
+
+def _py_rule(repo):
+    rules = repo / "docs" / "agents" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "py.md").write_text('---\npaths:\n  - "**/*.py"\n---\nPY RULE\n')
+
+
+def test_codex_review_request_carries_rules(repo, write_config):
+    _py_rule(repo)
+    write_config(review_row(["gpt-6.1-terra"]))
+    out = review(repo, "--relevant-file", "app.py")
+    assert "### docs/agents/rules/py.md\nPY RULE" in Path(out["log_dir"], "request.md").read_text()
+
+
+def test_codex_architect_prompt_carries_rules(repo, write_config):
+    _py_rule(repo)
+    write_config({"routing": {"architecture": {"standard": {"models": ["gpt-6.1-terra"], "effort": "high"}}}})
+    out = step(repo, "--relevant-file", "app.py", role="architecture")
+    assert "### docs/agents/rules/py.md\nPY RULE" in Path(out["log_dir"], "prompt.md").read_text()
+
+
+def test_docs_prompt_has_no_rules(repo, write_config):
+    _py_rule(repo)
+    write_config({"routing": {"docs": {"standard": {"models": ["gpt-6.1-terra"], "effort": "low"}}}})
+    out = step(repo, "--relevant-file", "app.py", role="docs")
+    assert "## Project rules" not in Path(out["log_dir"], "prompt.md").read_text()
