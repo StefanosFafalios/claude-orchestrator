@@ -109,7 +109,8 @@ matching file is added, deleted or renamed; `M`: any change). Keep it to what ea
 | `scripts/*.py` | AD | `docs/agents/architecture.md` |
 | `hooks/*` | M | `docs/agents/architecture.md`, `README.md` |
 | `workflows/smart-task.js` | M | `docs/agents/architecture.md`, `commands/smart-task.md` |
-| `templates/orchestrator.config.json` | M | `README.md` |
+| `agents/*.md` | AD | `README.md` |
+| `templates/orchestrator.config.json` | M | `README.md`, `skills/cost-aware-orchestration/references/routing-policy.md` |
 
 ## Orchestrated-work standards
 

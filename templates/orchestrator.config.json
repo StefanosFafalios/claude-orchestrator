@@ -72,7 +72,9 @@
       "*.spec.*",
       "*/migrations/*",
       "*.lock",
-      "package-lock.json"
+      "package-lock.json",
+      "LICENSE*",
+      "*/LICENSE*"
     ],
     "generic_basenames": [
       "__init__",

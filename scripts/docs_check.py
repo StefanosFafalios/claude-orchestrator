@@ -32,7 +32,7 @@ DEFAULTS = {
     "ignore": ["*.lock", "package-lock.json", "CHANGELOG*", ".claude/orchestrator/*", ".claude/engine-state.json",
                ".claude/orchestrator.config.json"],
     "uncovered_ignore": ["tests/*", "test/*", "*/test_*", "test_*", "*_test.*", "*.spec.*", "*/migrations/*",
-                         "*.lock", "package-lock.json"],
+                         "*.lock", "package-lock.json", "LICENSE*", "*/LICENSE*"],
     "generic_basenames": ["__init__", "__main__", "index", "main", "utils", "util", "helpers", "common", "types",
                           "constants", "config", "settings", "models", "README", "setup", "conftest", "test"],
     "coverage_hint": 10, "lists": [],
