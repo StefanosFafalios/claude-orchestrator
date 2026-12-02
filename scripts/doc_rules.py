@@ -87,16 +87,36 @@ def _glob_rx(glob: str) -> str:
             out, i = out + "[^/]*", i + 1
         elif glob[i] == "?":
             out, i = out + "[^/]", i + 1
-        elif glob[i] == "{" and "}" in glob[i:]:
-            end = glob.index("}", i)
-            out, i = out + "(?:" + "|".join(_glob_rx(p) for p in glob[i + 1:end].split(",")) + ")", end + 1
+        elif glob[i] == "{" and _close(glob, i) is not None:
+            end = _close(glob, i)
+            out, i = out + "(?:" + "|".join(_glob_rx(p) for p in _split(glob[i + 1:end])) + ")", end + 1
         else:
             out, i = out + re.escape(glob[i]), i + 1
     return out
 
 
+def _close(glob: str, start: int) -> int | None:
+    """The index of the ``}`` that closes the ``{`` at ``start``, so nested groups stay whole."""
+    depth = 0
+    for i in range(start, len(glob)):
+        depth += (glob[i] == "{") - (glob[i] == "}")
+        if depth == 0:
+            return i
+    return None
+
+
 def glob_match(glob: str, path: str) -> bool:
     return re.fullmatch(_glob_rx(glob), path) is not None
+
+
+def _relative(root: Path, path: str) -> str:
+    """``path`` relative to the project when it is an absolute path inside it; otherwise unchanged."""
+    if path.startswith("/"):
+        try:
+            return Path(path).resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, ValueError):
+            return path
+    return path[2:] if path.startswith("./") else path
 
 
 def _safe(path: str) -> bool:
@@ -115,7 +135,7 @@ def _inside(root: Path, path: Path) -> bool:
 def matching(root: Path, files: list) -> dict:
     """``{"rules": [...], "contexts": [...]}``: rules whose globs match a file (or that have none) and the nested
     ``AI_CONTEXT.md`` files of the scopes (directories with an ``AGENTS.md`` or ``CLAUDE.md``) holding a file."""
-    files = [f[2:] if f.startswith("./") else f for f in files]
+    files = [_relative(root, f) for f in files]
     files = [f for f in files if _safe(f)]
     rules = []
     for path in sorted((root / RULES_DIR).glob("*.md")):

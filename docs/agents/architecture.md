@@ -76,11 +76,15 @@ files beside `Written from` sources. `/cost-aware-orchestrator:docs-coverage` tu
 `scripts/doc_rules.py` matches path-scoped rules (`docs/agents/rules/*.md`, Claude Code's `paths:` frontmatter
 and globs) and nested `AI_CONTEXT.md` files (directories with an `AGENTS.md` or `CLAUDE.md`) to a file list;
 `write_handoff.py` and `orchestrate.py` put them in Codex and OpenRouter handoffs, review requests and plain
-prompts (`## Project rules`, at most 12,000 characters), never in docs or research prompts.
+prompts (`## Project rules`, at most 12,000 characters), never in docs or research prompts. The files are the ones
+the brief names plus the working tree's changes; absolute paths inside the project count as relative ones.
 `scripts/agent_files.py` shares a consuming project's knowledge with Codex: `.claude/rules/*` and
 `.claude/skills/*` become relative links to `docs/agents/rules/*.md` and `.agents/skills/*/`, commands become
-skills, and `.codex/agents/*.toml` is generated from `.claude/agents/*.md`; `docs_check.py` reports a drifted
-generated file in `stale_mirrors` and the `Stop` hook blocks on it once.
+skills (an `openai.yaml` policy in each skill's `agents` folder makes them explicit-only in Codex), and `.codex/agents/*.toml` is generated
+from `.claude/agents/*.md` (a `tools:` limit becomes `features.shell_tool = false` without `Bash` and a read-only
+instruction without an editing tool; an agent that loses its description loses its TOML). `docs_check.py` reports
+a drifted generated file in `stale_mirrors`, reading no agent file until one has been generated, and the `Stop`
+hook blocks on it once each time it drifts.
 
 ## OpenRouter runners
 

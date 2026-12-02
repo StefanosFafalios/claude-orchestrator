@@ -227,3 +227,75 @@ def test_linked_parent_folder_is_a_conflict(tmp_path):
     assert ("conflict", ".claude/rules") in [(a["action"], a["source"]) for a in plan]
     agent_files.apply(root, plan)
     assert list(shared.iterdir()) == []
+
+
+def test_block_scalar_descriptions():
+    folded = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: >-\n  one\n  two\neffort: low\n---\nb\n")
+    literal = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: |\n  one\n  two\n---\nb\n")
+    assert _toml(folded)["description"] == "one two" and _toml(folded)["model_reasoning_effort"] == "low"
+    assert _toml(literal)["description"] == "one\ntwo"
+    assert agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: |\n---\nb\n") is None
+
+
+def test_tools_limits_carry_over():
+    def agent(tools):
+        return _toml(agent_files.codex_agent(".claude/agents/q.md", f"---\nname: q\ndescription: d\n{tools}---\nBody.\n"))
+    read_only = agent("tools: Read, Grep, Glob\n")
+    assert read_only["features"] == {"shell_tool": False}
+    assert read_only["developer_instructions"].startswith("Body.\n") and "Read-only" in read_only["developer_instructions"]
+    with_bash = agent("tools:\n  - Read\n  - Bash\n")
+    assert "features" not in with_bash and "Read-only" in with_bash["developer_instructions"]
+    for full in (agent(""), agent("tools: Read, Edit, Bash\n")):
+        assert "features" not in full and full["developer_instructions"] == "Body.\n"
+
+
+def test_converted_command_is_explicit_only(tmp_path):
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun it\n")
+    _apply(tmp_path)
+    policy = (tmp_path / ".agents/skills/c/agents/openai.yaml").read_text()
+    assert "policy:\n  allow_implicit_invocation: false\n" in policy
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_lost_description_removes_generated_toml(tmp_path):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _apply(tmp_path)
+    _write(tmp_path, ".claude/agents/r.md", "---\nname: r\n---\nBe terse.\n")
+    assert ("agent", "remove", ".codex/agents/r.toml") in _actions(tmp_path)
+    assert agent_files.stale_mirrors(tmp_path) == [{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}]
+    _apply(tmp_path)
+    assert not (tmp_path / ".codex/agents/r.toml").exists()
+
+
+def test_del_is_escaped_in_toml():
+    text = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: a\x7fb\n---\nc\x7fd\n")
+    assert "\x7f" not in text
+    assert _toml(text)["description"] == "a\x7fb" and _toml(text)["developer_instructions"] == "c\x7fd\n"
+
+
+def test_stale_mirrors_reads_no_source_before_anything_is_generated(tmp_path, monkeypatch):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    monkeypatch.setattr(agent_files, "codex_agent", lambda *a: (_ for _ in ()).throw(AssertionError("read")))
+    assert agent_files.stale_mirrors(tmp_path) == []
+
+
+def test_agent_kind_plans_only_agents(tmp_path, monkeypatch):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: c\n---\nc\n")
+    monkeypatch.setattr(agent_files, "_linked", lambda *a: (_ for _ in ()).throw(AssertionError("planned")))
+    monkeypatch.setattr(agent_files, "_read", lambda p: AGENT if p.suffix == ".md" and "agents" in p.parts else
+                        (_ for _ in ()).throw(AssertionError(f"read {p}")))
+    assert [a["action"] for a in agent_files.plan(tmp_path, kinds={"agent"})] == ["generate"]
+
+
+def test_hidden_files_are_not_conflicts(tmp_path):
+    for rel in (".claude/rules/.DS_Store", ".claude/skills/.DS_Store", ".agents/skills/.DS_Store",
+                "docs/agents/rules/.DS_Store", ".claude/rules/a.md.tmp", ".codex/agents/r.toml.tmp"):
+        _write(tmp_path, rel, "x")
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_prices_are_not_claude_only_syntax(tmp_path):
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: c\n---\nCosts $1.19 or $2,000; pass $1.\n")
+    warns = [a["reason"] for a in agent_files.plan(tmp_path) if a["action"] == "warn"]
+    assert warns == ["uses Claude-only syntax ($1); check it under Codex"]

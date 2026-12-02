@@ -416,3 +416,11 @@ def test_docs_prompt_has_no_rules(repo, write_config):
     write_config({"routing": {"docs": {"standard": {"models": ["gpt-6.1-terra"], "effort": "low"}}}})
     out = step(repo, "--relevant-file", "app.py", role="docs")
     assert "## Project rules" not in Path(out["log_dir"], "prompt.md").read_text()
+
+
+def test_plain_prompt_rules_follow_the_diff(repo, write_config):
+    _py_rule(repo)
+    (repo / "app.py").write_text("x = 1\n")
+    write_config({"routing": {"architecture": {"standard": {"models": ["gpt-6.1-terra"], "effort": "high"}}}})
+    out = step(repo, role="architecture")
+    assert "### docs/agents/rules/py.md\nPY RULE" in Path(out["log_dir"], "prompt.md").read_text()

@@ -106,3 +106,14 @@ def test_body_keeps_a_dashed_first_line():
     assert doc_rules._body("--- title\nreal text\n") == "--- title\nreal text"
     assert doc_rules._body("---\npaths: x\n---\nbody\n") == "body"
     assert doc_rules._body("---\n---\nbody\n") == "body"
+
+
+def test_nested_brace_globs():
+    assert doc_rules.glob_match("src/*.{ts,{js,mjs}}", "src/a.mjs")
+    assert doc_rules.glob_match("src/*.{ts,{js,mjs}}", "src/a.ts")
+    assert not doc_rules.glob_match("src/*.{ts,{js,mjs}}", "src/a.mj")
+
+
+def test_absolute_paths_inside_the_root_match(tmp_path):
+    _tree(tmp_path)
+    assert doc_rules.matching(tmp_path, [str(tmp_path / "pkg/a.py")]) == doc_rules.matching(tmp_path, ["pkg/a.py"])
