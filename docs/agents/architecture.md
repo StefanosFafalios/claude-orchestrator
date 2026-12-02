@@ -68,7 +68,12 @@ write that report to a file and point `doc-updater` at it; `doc-updater` returns
 `scripts/docs_coverage.py` into `.claude/orchestrator/docs-sync/coverage.json`: the base (the last commit
 older than the window, or the empty tree for a younger repository or a shallow clone), the uncovered code since it, commits per
 directory, commit subjects, list candidates (env vars, CI jobs, compose services, `docs_sync.lists`) and new
-files beside `Written from` sources. `/cost-aware-orchestrator:docs-coverage` turns it into a gap table. The
+files beside `Written from` sources, plus the router check (`router`) behind the summary's baseline suggestion.
+`--baseline` adds `scripts/docs_baseline.py`'s project map under `baseline`: the router and its placeholders,
+instruction docs with line counts, packages and their nested contexts, command candidates, layout and paragraphs
+repeated across docs; `.env*`, vendored, hidden and ignored files are never read.
+`/cost-aware-orchestrator:docs-coverage` turns it into a gap table (create, enhance and trim rows in baseline
+mode). The
 `Stop` hook adds one notice per session when the working tree's uncovered files pass `docs_sync.coverage_hint`.
 
 ## Project rules and shared agent files
