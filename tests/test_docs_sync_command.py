@@ -160,3 +160,8 @@ def test_baseline_text_covers_its_limits():
     assert "just created or changed the router" in setup
     for path in ("README.md", "docs/agents/architecture.md"):
         assert ".env.example" in (ROOT / path).read_text(), path
+
+
+def test_setup_applies_upgrade_actions():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    assert "explicit_only" in text and "rerun on a project set up by an earlier release" in text

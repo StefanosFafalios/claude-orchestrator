@@ -61,7 +61,10 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    too: project rules move to `docs/agents/rules/*.md` and skills to `.agents/skills/*/`, each linked
    back from `.claude/` so Claude and Codex both read one copy; top-level commands in
    `.claude/commands/*.md` become skills (Claude keeps `/name`, Codex runs `$name` only when asked); Codex agents in
-   `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. List every `conflict` (left untouched)
+   `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. When `/setup` is
+   rerun on a project set up by an earlier release, the same plan holds the upgrade steps: `generate` for Codex agents that no longer match their
+   Claude file, and `explicit_only` for skills converted from commands before 0.24.2 (it adds the Codex policy that
+   runs them only when asked). List every `conflict` (left untouched)
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
    it with `--apply` and report any failed action.
 

@@ -333,3 +333,42 @@ def test_convert_keeps_a_hand_written_codex_policy(tmp_path):
     _write(tmp_path, ".agents/skills/c/agents/openai.yaml", "interface:\n  display_name: C\n")
     _apply(tmp_path)
     assert (tmp_path / ".agents/skills/c/agents/openai.yaml").read_text() == "interface:\n  display_name: C\n"
+
+
+def _git(root, *args):
+    import subprocess
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                        "GIT_COMMITTER_EMAIL": "t@t"})
+
+
+def _old_conversion(root):
+    """A command converted by a release before 0.24.2: its skill exists, the command was deleted, no policy."""
+    _git(root, "init", "-q")
+    _write(root, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun it\n")
+    _write(root, ".agents/skills/own/SKILL.md", "---\nname: own\ndescription: mine\n---\nx\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "a")
+    _write(root, ".agents/skills/c/SKILL.md", "---\nname: c\ndescription: run c\n---\nRun it\n")
+    (root / ".claude/commands/c.md").unlink()
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "b")
+
+
+def test_old_conversions_get_the_explicit_only_policy(tmp_path):
+    _old_conversion(tmp_path)
+    assert [a for a in _actions(tmp_path) if a[1] == "explicit_only"] == [
+        ("command", "explicit_only", ".agents/skills/c/agents/openai.yaml")]
+    _apply(tmp_path)
+    assert (tmp_path / ".agents/skills/c/agents/openai.yaml").read_text() == agent_files.EXPLICIT_ONLY
+    assert not (tmp_path / ".agents/skills/own/agents").exists()
+    assert not [a for a in _actions(tmp_path) if a[1] == "explicit_only"]
+
+
+def test_old_conversion_keeps_a_hand_written_policy_and_needs_git(tmp_path):
+    _old_conversion(tmp_path)
+    _write(tmp_path, ".agents/skills/c/agents/openai.yaml", "interface:\n  display_name: C\n")
+    assert not [a for a in _actions(tmp_path) if a[1] == "explicit_only"]
+    plain = tmp_path / "plain"
+    _write(plain, ".agents/skills/c/SKILL.md", "---\nname: c\ndescription: run c\n---\nRun it\n")
+    assert not [a for a in _actions(plain) if a[1] == "explicit_only"]

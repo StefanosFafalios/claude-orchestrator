@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -328,8 +329,29 @@ def _plan(root: Path, kinds: set) -> list:
         if name not in converting and text and not any(a["source"] == f"{SKILLS}/{name}" for a in skill_actions) \
                 and as_skill(name, text) != text:
             skill_actions.append(_act("skill", "add_name", shared, shared))
+    actions += _old_conversions(root, converting)
     keep = [a for a in actions + skill_actions if a["kind"] in kinds]
     return keep + (_agent_plan(root) if "agent" in kinds else [])
+
+
+def _deleted_commands(root: Path) -> set:
+    """Command files git history shows deleted (converted by an earlier ``--apply``); empty outside git."""
+    try:
+        out = subprocess.run(["git", "log", "--diff-filter=D", "--name-only", "--relative", "--format=", "--",
+                              COMMANDS], cwd=root, capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {line for line in out.stdout.splitlines() if line} if out.returncode == 0 else set()
+
+
+def _old_conversions(root: Path, converting: set) -> list:
+    """Skills converted from commands before 0.24.2, which wrote no Codex policy: add the explicit-only one."""
+    names = [n for n in _names(root, SKILLS) if n not in converting and (root / SKILLS / n / "SKILL.md").is_file()
+             and not os.path.lexists(root / SKILLS / n / "agents" / "openai.yaml")]
+    deleted = _deleted_commands(root) if names else set()
+    return [_act("command", "explicit_only", f"{COMMANDS}/{n}.md", f"{SKILLS}/{n}/agents/openai.yaml",
+                 "converted before 0.24.2; Codex should run it only when asked") for n in names
+            if f"{COMMANDS}/{n}.md" in deleted and not (root / COMMANDS / f"{n}.md").exists()]
 
 
 def _do(root: Path, act: dict) -> None:
@@ -344,6 +366,8 @@ def _do(root: Path, act: dict) -> None:
         os.unlink(target)
     elif act["action"] == "add_name":
         _write(target, as_skill(target.parent.name, target.read_text(encoding="utf-8")))
+    elif act["action"] == "explicit_only":
+        _write(target, EXPLICIT_ONLY)
     elif act["action"] == "generate":
         _write(target, codex_agent(act["source"], source.read_text(encoding="utf-8")))
     elif act["action"] == "convert":
