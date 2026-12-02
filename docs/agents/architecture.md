@@ -131,7 +131,8 @@ architect tier; the rows guide architect use.
 `scripts/sync_instructions.py` plans or applies a shared instruction file for each
 scope. Root instructions default to `docs/AI_CONTEXT.md`; nested scopes use a local
 `AI_CONTEXT.md`. Claude and Codex instruction files become pointers to that common
-file. A private journal and temporary backups allow the next `--apply` to recover an
+file; an `AGENTS.md` pointer in an earlier wording still counts as linked and is rewritten
+(`stale_pointers`). A private journal and temporary backups allow the next `--apply` to recover an
 interrupted run; successful runs remove them. Run without `--apply` to review the
 plan and see whether recovery is pending.
 

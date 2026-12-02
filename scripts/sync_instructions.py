@@ -18,7 +18,9 @@ from engine_state import ConfigError, load_config
 
 SKIP = {".git", "node_modules", ".venv", "venv", "build", "dist", "__pycache__"}
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "AI_CONTEXT.md.template"
-AGENTS_POINTER = "Read and follow `{}`: it holds all project instructions for every agent.\n"
+AGENTS_POINTER = "Read and follow `{}` first: it is the entry point to all project instructions for every agent.\n"
+# Earlier wordings: still linked, so nothing is moved, and rewritten to AGENTS_POINTER on --apply.
+AGENTS_POINTERS = (AGENTS_POINTER, "Read and follow `{}`: it holds all project instructions for every agent.\n")
 
 
 def pointers(directory, common):
@@ -28,7 +30,12 @@ def pointers(directory, common):
 
 
 def linked(content, pointer):
-    return content.strip() == pointer.strip()
+    """The content is the pointer, or an earlier wording of the same AGENTS.md pointer."""
+    if content.strip() == pointer.strip():
+        return True
+    match = re.fullmatch(re.escape(AGENTS_POINTER.strip()).replace(re.escape("{}"), "(.+)").encode(), pointer.strip())
+    return bool(match) and any(content.strip() == old.format(match.group(1).decode()).encode().strip()
+                               for old in AGENTS_POINTERS[1:])
 
 
 def normalized(content):
@@ -175,6 +182,10 @@ def scan(root, common_file):
         entry = {'directory': directory.relative_to(root).as_posix(),
                  'common_file': common.relative_to(root).as_posix(),
                  'classification': kind, 'needs_dedupe': len(distinct) >= 2}
+        stale = [p.name for p, c, ptr in zip(paths, contents, ptrs) if c is not None and kind == 'both_linked'
+                 and c.strip() != ptr.strip()]
+        if stale:
+            entry['stale_pointers'] = stale  # an earlier pointer wording, rewritten on --apply
         entries.append(entry)
         inventory.append((entry, common, paths, contents, ptrs, sources, existing))
     return {'directories': entries, 'claude_only_files': claude_only}, inventory
@@ -316,6 +327,8 @@ def apply(root, inventory):
     outputs = []
     for entry, common, paths, contents, ptrs, sources, existing in inventory:
         if entry['classification'] == 'both_linked':
+            outputs += [(path, pointer, stat.S_IMODE(path.stat().st_mode), old, None)
+                        for path, old, pointer in zip(paths, contents, ptrs) if old.strip() != pointer.strip()]
             continue
         if existing is None:
             if not sources:
@@ -340,7 +353,7 @@ def apply(root, inventory):
         if data != existing or existing is not None and stat.S_IMODE(common.stat().st_mode) != mode:
             outputs.append((common, data, mode, existing, False))
         for path, old, pointer in zip(paths, contents, ptrs):
-            if old is None or not linked(old, pointer) or path.is_symlink():
+            if old is None or old.strip() != pointer.strip() or path.is_symlink():
                 mode = stat.S_IMODE(path.stat().st_mode) if old is not None else 0o666 & ~get_umask()
                 outputs.append((path, pointer, mode, old, os.readlink(path) if path.is_symlink() else None))
     outputs.sort(key=lambda item: item[0].name in ("CLAUDE.md", "AGENTS.md"))
