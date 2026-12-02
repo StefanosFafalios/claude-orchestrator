@@ -176,6 +176,11 @@ def test_uncovered_lists_code_no_doc_covers(git_repo):
     assert run(git_repo)["uncovered"] == ["src/lonely.py"]
 
 
+def test_license_files_are_never_uncovered(git_repo):
+    write(git_repo, {"LICENSE": "MIT\n", "vendor/lib/LICENSE.txt": "MIT\n", "src/lonely.py": "x\n", "AGENTS.md": "Hi\n"})
+    assert run(git_repo)["uncovered"] == ["src/lonely.py"]
+
+
 def test_ownership_pattern_covers_regardless_of_status(git_repo):
     rows = "| `src/*.py` | AD | `AGENTS.md` |"
     commit(git_repo, {"src/lonely.py": "x = 1\n", "AGENTS.md": OWNERSHIP.format(rows=rows)})
