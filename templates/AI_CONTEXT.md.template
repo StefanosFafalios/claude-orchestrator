@@ -15,6 +15,7 @@ put reference material in docs/agents/, listed in the docs table below.
 7. Commit the code and its docs together.
 
 After adding a package or integration, run /cost-aware-orchestrator:docs-coverage to find what no doc covers.
+For a project without these docs yet, run /cost-aware-orchestrator:docs-coverage --baseline.
 
 ## Docs
 

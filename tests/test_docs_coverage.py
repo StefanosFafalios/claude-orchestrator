@@ -7,6 +7,7 @@ import subprocess
 import docs_check
 import docs_coverage
 import pytest
+from conftest import ROOT
 from test_docs_check import commit, git, git_repo, write  # noqa: F401 - git_repo is a fixture
 
 
@@ -186,3 +187,50 @@ def test_shell_prose_option_arguments_and_bash_prefixes(git_repo):  # noqa: F811
                                   'mapfile -t -n 5 ARR\nreaddarray=1\nread -r -p "x: " ANS\n'
                                   'echo "$ARR $ANS $BASHPID $BASH_ARGV $COMP_WORDS $COLUMNS $LINES $OSTYPE $MAPFILE"\n'})
     assert names(docs_coverage.collect(git_repo, 6, config={}), "env_vars") == {"REAL_ENV", "TOKEN", "CONFIG"}
+
+
+def baseline_repo(root):
+    template = (ROOT / "templates/AI_CONTEXT.md.template").read_text()
+    commit(root, {"CLAUDE.md": "@docs/AI_CONTEXT.md\n", "docs/AI_CONTEXT.md": template, "web/package.json": "{}"})
+
+
+def test_baseline_evidence_in_the_file(git_repo, monkeypatch, capsys):  # noqa: F811
+    baseline_repo(git_repo)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(git_repo))
+    assert docs_check.main(["coverage", "--baseline"]) == 0
+    data = json.loads((git_repo / ".claude/orchestrator/docs-sync/coverage.json").read_text())
+    assert data["baseline"]["router"] == "docs/AI_CONTEXT.md" and data["baseline"]["packages"][0]["dir"] == "web"
+    assert {"docs", "commands", "layout", "repeated", "router_placeholders"} <= set(data["baseline"])
+    out = capsys.readouterr().out
+    assert "baseline router: docs/AI_CONTEXT.md" in out and "packages without a nested AI_CONTEXT.md: 1" in out
+
+
+def test_normal_run_suggests_the_baseline(git_repo, monkeypatch, capsys):  # noqa: F811
+    baseline_repo(git_repo)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(git_repo))
+    assert docs_check.main(["coverage"]) == 0
+    assert "baseline" not in json.loads((git_repo / ".claude/orchestrator/docs-sync/coverage.json").read_text())
+    assert "docs-coverage --baseline" in capsys.readouterr().out
+    commit(git_repo, {"docs/AI_CONTEXT.md": "# Project\n\nA real router.\n"})
+    assert docs_check.main(["coverage"]) == 0
+    assert "--baseline" not in capsys.readouterr().out
+
+
+def test_baseline_never_reads_env_files(git_repo, monkeypatch):  # noqa: F811
+    commit(git_repo, {".env.example": "run: x\n", "a.py": "1\n"})
+    asked = []
+    real = docs_coverage._text
+    monkeypatch.setattr(docs_coverage, "_text", lambda root, rel: asked.append(rel) or real(root, rel))
+    docs_coverage.collect(git_repo, 6, config={}, baseline=True)
+    assert ".env.example" not in asked
+
+
+def test_baseline_rejects_bad_months(git_repo, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(git_repo))
+    assert docs_check.main(["coverage", "--baseline", "--months", "0"]) == 2
+
+
+def test_baseline_outside_git_is_skipped(project, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    assert docs_check.main(["coverage", "--baseline"]) == 0
+    assert "skipped" in capsys.readouterr().out
