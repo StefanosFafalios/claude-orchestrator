@@ -45,7 +45,8 @@ def coverage_base(root: Path, months: int) -> tuple:
 def _log(root: Path, kind: str, base: str, *args: str) -> str:
     if kind == "empty":
         return ""
-    return docs_check._git(root, "log", *args, f"{base}..HEAD" if kind == "before" else "HEAD")
+    return docs_check._git(root, "-c", "core.quotePath=false", "log", *args,  # raw non-ASCII paths
+                           f"{base}..HEAD" if kind == "before" else "HEAD")
 
 
 def _churn(root: Path, kind: str, base: str) -> list:
@@ -148,8 +149,8 @@ def _written_from(root: Path, docs: list, base: str, opts: dict) -> list:
             continue
         dirs = set()
         for token in docs_check.TICKED.findall(line.group(1)):
-            if "*" in token:
-                continue
+            if "*" in token or token.startswith("/") or ".." in token.split("/"):
+                continue  # git refuses pathspecs outside the repository
             directory = token.rstrip("/") if token.endswith("/") or (root / token).is_dir() else os.path.dirname(token)
             if directory:
                 dirs.add(directory)

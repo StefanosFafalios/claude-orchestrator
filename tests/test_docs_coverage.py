@@ -139,3 +139,14 @@ def test_new_files_in_a_written_from_directory(git_repo):  # noqa: F811
     commit(git_repo, {"api/billing.py": "1", "api/auth.py": "2"})
     result = docs_coverage.collect(git_repo, 6, config={})
     assert result["written_from"] == [{"doc": "docs/agents/api.md", "dir": "api", "added": ["api/billing.py"]}]
+
+
+def test_churn_keeps_non_ascii_directory_names(git_repo):  # noqa: F811
+    commit(git_repo, {"dé/café.py": "1"})
+    assert {"dir": "dé", "commits": 1} in docs_coverage.collect(git_repo, 6, config={})["churn"]
+
+
+def test_written_from_paths_outside_the_repository_are_ignored(git_repo):  # noqa: F811
+    commit(git_repo, {"AGENTS.md": "Written from `../x/y.py`, `/etc/passwd`\n", "a/x.py": "1"})
+    result = docs_coverage.collect(git_repo, 6, config={})
+    assert "skipped" not in result and result["written_from"] == []

@@ -131,6 +131,7 @@ plan and see whether recovery is pending.
 | `CLAUDE_CODE_SESSION_ID` | `scripts/session_usage.py` | Claude Code | Current session id for usage accounting |
 | `CLAUDE_EFFORT` | `scripts/claude_with_fallback.sh` | user | Optional `--effort` for Claude runs |
 | `CLAUDE_MODEL` | `scripts/claude_with_fallback.sh` | user | Optional `--model` for Claude runs |
+| `CLAUDE_PERMISSION_MODE` | `scripts/claude_with_fallback.sh` | user | Permission mode for Claude runs (default `acceptEdits`) |
 | `CLAUDE_PROJECT_DIR` | `scripts/engine_state.py`, `hooks/scripts/*.py` | Claude Code | Project root (default: current directory) |
 | `CODEX_BIN` | `scripts/codex_with_fallback.sh`, `scripts/engine_state.py`, `scripts/openrouter_run.py` | user | Codex executable (default `codex`) |
 | `CODEX_EFFORT` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Reasoning effort for a Codex run |
@@ -139,8 +140,14 @@ plan and see whether recovery is pending.
 | `CODEX_MODEL` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Model for a Codex run |
 | `CODEX_SANDBOX` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Sandbox for a Codex run (default `read-only`) |
 | `CODEX_SEARCH` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` (research role) | `1` adds `--search` to a Codex run |
+| `OPENROUTER_API_BASE` | `scripts/openrouter_budget.py` | user, tests | OpenRouter API base URL (default `https://openrouter.ai/api/v1`) |
+| `OPENROUTER_API_KEY` | `scripts/engine_state.py`, `scripts/openrouter_budget.py`, `scripts/openrouter_run.py` | user (shell profile) | OpenRouter key, the default name in `openrouter.key_env`; never stored in the project |
 | `OPENROUTER_EFFORT` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py`, user | Effort for an OpenRouter run |
 | `OPENROUTER_LAST_MESSAGE` | `scripts/openrouter_run.py` | `scripts/orchestrate.py` | File that receives the final OpenRouter message |
+| `OPENROUTER_MODEL` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py` | Model slug for an OpenRouter run (required) |
 | `OPENROUTER_POLL_SECONDS` | `scripts/openrouter_run.py` | user | Poll interval for OpenRouter runs (default 30) |
+| `OPENROUTER_SANDBOX` | `scripts/openrouter_run.py` | `scripts/orchestrate.py` | Sandbox for an OpenRouter run (default `read-only`) |
 | `ORCHESTRATOR_CLAUDE_USAGE_FILE` | `scripts/usage_sources.py` | user | Override for the Claude status line input file |
 | `ORCHESTRATOR_DEFAULT_CONFIG` | `scripts/engine_state.py` | user | Override for the default config path |
+| `ORCHESTRATOR_OPENROUTER_MODELS_FILE` | `scripts/openrouter_budget.py` | tests | Override for the OpenRouter models cache |
+| `ORCHESTRATOR_OPENROUTER_USAGE_FILE` | `scripts/openrouter_budget.py` | tests | Override for the OpenRouter key usage cache |
