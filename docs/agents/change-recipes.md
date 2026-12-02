@@ -103,3 +103,19 @@ Read: `docs/AI_CONTEXT.md` (Verification, Commits and pull requests)
 5. Tests: `python3 -m pytest -q`.
 6. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
 7. Commit the code and its docs together.
+
+## 8. Add an engine or integration (scripts, config, hooks, commands, tests, docs)
+
+Read: `docs/agents/architecture.md` (Engine state and routing, OpenRouter runners, Hooks), `skills/cost-aware-orchestration/references/routing-policy.md` (Task routes), `README.md` (Per-project setup)
+
+1. `scripts/engine_state.py` and `scripts/route_engine.py`: the engine's availability, limit detection and routing; a new runner or wrapper follows recipe 1.
+2. `templates/orchestrator.config.json`: any new config key, following recipe 6.
+3. `hooks/scripts/inject_orchestration_context.py` and `hooks/scripts/validate_agent_dispatch.py`: the context text and the dispatch guard.
+4. `scripts/orchestrate.py` and `workflows/smart-task.js`: how steps reach the engine.
+5. `commands/setup.md` and `commands/engine-status.md`: how the engine is checked and shown.
+6. `tests/test_engine_state.py`, `tests/test_route_engine.py`, `tests/test_hooks.py`, `tests/test_wrappers.py` and `tests/test_openrouter_run.py`: the files that match what changed.
+7. `skills/cost-aware-orchestration/references/routing-policy.md`, `docs/agents/architecture.md` and `README.md`: the routes, sections and config keys that changed.
+8. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
+9. Tests: `python3 -m pytest -q`.
+10. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
+11. Commit the code and its docs together.

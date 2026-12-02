@@ -122,3 +122,25 @@ scope. Root instructions default to `docs/AI_CONTEXT.md`; nested scopes use a lo
 file. A private journal and temporary backups allow the next `--apply` to recover an
 interrupted run; successful runs remove them. Run without `--apply` to review the
 plan and see whether recovery is pending.
+
+## Environment variables
+
+| Variable | Read by | Set by | Purpose |
+|---|---|---|---|
+| `CLAUDE_BIN` | `scripts/claude_with_fallback.sh`, `scripts/openrouter_run.py` | user | Claude executable (default `claude`) |
+| `CLAUDE_CODE_SESSION_ID` | `scripts/session_usage.py` | Claude Code | Current session id for usage accounting |
+| `CLAUDE_EFFORT` | `scripts/claude_with_fallback.sh` | user | Optional `--effort` for Claude runs |
+| `CLAUDE_MODEL` | `scripts/claude_with_fallback.sh` | user | Optional `--model` for Claude runs |
+| `CLAUDE_PROJECT_DIR` | `scripts/engine_state.py`, `hooks/scripts/*.py` | Claude Code | Project root (default: current directory) |
+| `CODEX_BIN` | `scripts/codex_with_fallback.sh`, `scripts/engine_state.py`, `scripts/openrouter_run.py` | user | Codex executable (default `codex`) |
+| `CODEX_EFFORT` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Reasoning effort for a Codex run |
+| `CODEX_HOME` | `scripts/session_usage.py`, `scripts/usage_sources.py` | user | Codex home for session logs (default `~/.codex`) |
+| `CODEX_LAST_MESSAGE` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | File that receives the final Codex message |
+| `CODEX_MODEL` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Model for a Codex run |
+| `CODEX_SANDBOX` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Sandbox for a Codex run (default `read-only`) |
+| `CODEX_SEARCH` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` (research role) | `1` adds `--search` to a Codex run |
+| `OPENROUTER_EFFORT` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py`, user | Effort for an OpenRouter run |
+| `OPENROUTER_LAST_MESSAGE` | `scripts/openrouter_run.py` | `scripts/orchestrate.py` | File that receives the final OpenRouter message |
+| `OPENROUTER_POLL_SECONDS` | `scripts/openrouter_run.py` | user | Poll interval for OpenRouter runs (default 30) |
+| `ORCHESTRATOR_CLAUDE_USAGE_FILE` | `scripts/usage_sources.py` | user | Override for the Claude status line input file |
+| `ORCHESTRATOR_DEFAULT_CONFIG` | `scripts/engine_state.py` | user | Override for the default config path |
