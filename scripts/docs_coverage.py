@@ -26,13 +26,18 @@ CODE_ENV = re.compile(rf"""(?:[gG]etenv|environ\.get|environ\.setdefault|env::va
                       rf"""|environ\[\s*["']{NAME}["']\s*\]|process\.env\.{NAME}\b|process\.env\[\s*["']{NAME}["']""")
 SHELL_REF = re.compile(rf"\${{?{NAME}")
 NAMES = r"([A-Z_][A-Z0-9_]*(?:[ \t]+[A-Z_][A-Z0-9_]*)*)"  # read assigns every name it is given
+CMD = r"(?:^|[;&|(]|\b(?:then|do|else|if|while|until)\b)[ \t]*"  # a builtin only assigns at command position
+OPTS = r"""(?:-\w+(?:[ \t]+(?:\d+|"[^"]*"|'[^']*'))?[ \t]+)*"""  # flags, with a number or quoted argument
 SHELL_SET = re.compile(rf"(?:^|[\s;(])(?:(?:local|export|readonly|declare|typeset)\s+(?:-\w+\s+)*)?{NAME}="
-                       rf"|\bfor\s+{NAME}\s+in\b|\bread\s+(?:-\w+\s+)*{NAMES}"
-                       rf"|\b(?:local|readonly|declare|typeset|mapfile|readarray)\s+(?:-\w+\s+)*{NAME}\b"
-                       rf"""|\bgetopts\s+(?:"[^"]*"|'[^']*'|\S+)\s+{NAME}\b|\bprintf\s+-v\s+{NAME}\b""", re.M)
+                       rf"|\bfor\s+{NAME}\s+in\b|{CMD}read[ \t]+{OPTS}{NAMES}"
+                       rf"|{CMD}(?:local|readonly|declare|typeset|mapfile|readarray)[ \t]+{OPTS}{NAME}\b"
+                       rf"""|{CMD}getopts[ \t]+(?:"[^"]*"|'[^']*'|\S+)[ \t]+{NAME}\b|{CMD}printf[ \t]+-v[ \t]+{NAME}\b""",
+                       re.M)
 SHELL_BUILTINS = {"HOME", "PATH", "PWD", "OLDPWD", "USER", "SHELL", "TMPDIR", "IFS", "RANDOM", "LINENO", "SECONDS",
-                  "HOSTNAME", "LANG", "TERM", "BASH_SOURCE", "BASH_VERSION", "REPLY", "OPTARG", "OPTIND", "OPTERR",
-                  "UID", "EUID", "PPID", "GROUPS", "PIPESTATUS", "BASH_REMATCH", "FUNCNAME", "SHLVL", "PS1", "PS4"}
+                  "HOSTNAME", "LANG", "TERM", "REPLY", "OPTARG", "OPTIND", "OPTERR", "UID", "EUID", "PPID", "GROUPS",
+                  "PIPESTATUS", "FUNCNAME", "SHLVL", "PS1", "PS2", "PS3", "PS4", "COLUMNS", "LINES", "MAPFILE",
+                  "OSTYPE", "HOSTTYPE", "MACHTYPE", "EPOCHSECONDS", "EPOCHREALTIME"}
+SHELL_PREFIXES = ("BASH", "COMP_")  # bash's own BASH_*, BASHPID and completion variables
 WORKFLOWS = (".github/workflows/*.yml", ".github/workflows/*.yaml")
 COMPOSE = re.compile(r"(?:docker-)?compose[^/]*\.ya?ml")
 
@@ -88,8 +93,10 @@ def _unnamed(found: dict, text: str) -> list:
 def _env_vars(text: str, shell: bool) -> set:
     names = {next(g for g in m.groups() if g) for m in CODE_ENV.finditer(text)}
     if shell:
-        assigned = {n for m in SHELL_SET.finditer(text) for g in m.groups() if g for n in g.split()}
-        names |= {n for n in SHELL_REF.findall(text) if n.strip("_")} - assigned - SHELL_BUILTINS
+        code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        assigned = {n for m in SHELL_SET.finditer(code) for g in m.groups() if g for n in g.split()}
+        names |= {n for n in SHELL_REF.findall(code)
+                  if n.strip("_") and not n.startswith(SHELL_PREFIXES)} - assigned - SHELL_BUILTINS
     return names
 
 

@@ -178,3 +178,11 @@ def test_shallow_clone_says_so(git_repo, tmp_path):  # noqa: F811
     result = docs_coverage.collect(clone, 6, config={})
     assert result["base_kind"] == "shallow"
     assert "shallow clone" in docs_coverage.summary(result, "x.json")
+
+
+def test_shell_prose_option_arguments_and_bash_prefixes(git_repo):  # noqa: F811
+    commit(git_repo, {"s/run.sh": '# local TOKEN is set by the caller\necho "please read CONFIG FILE"\n'
+                                  'read -r X\necho "$X $REAL_ENV $TOKEN $CONFIG"\n'
+                                  'mapfile -t -n 5 ARR\nreaddarray=1\nread -r -p "x: " ANS\n'
+                                  'echo "$ARR $ANS $BASHPID $BASH_ARGV $COMP_WORDS $COLUMNS $LINES $OSTYPE $MAPFILE"\n'})
+    assert names(docs_coverage.collect(git_repo, 6, config={}), "env_vars") == {"REAL_ENV", "TOKEN", "CONFIG"}
