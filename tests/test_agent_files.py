@@ -372,3 +372,34 @@ def test_old_conversion_keeps_a_hand_written_policy_and_needs_git(tmp_path):
     plain = tmp_path / "plain"
     _write(plain, ".agents/skills/c/SKILL.md", "---\nname: c\ndescription: run c\n---\nRun it\n")
     assert not [a for a in _actions(plain) if a[1] == "explicit_only"]
+
+
+def test_hand_deleted_command_and_later_skill_is_no_conversion(tmp_path):
+    _git(tmp_path, "init", "-q")
+    _write(tmp_path, ".claude/commands/d.md", "---\ndescription: d\n---\nd\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "a")
+    (tmp_path / ".claude/commands/d.md").unlink()
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "b")
+    _write(tmp_path, ".agents/skills/d/SKILL.md", "---\nname: d\ndescription: mine\n---\nx\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "c")
+    assert not [a for a in _actions(tmp_path) if a[1] == "explicit_only"]
+
+
+def test_linked_or_non_ascii_old_conversions(tmp_path):
+    _old_conversion(tmp_path)
+    shared = tmp_path.parent / (tmp_path.name + "-shared")
+    (tmp_path / ".agents/skills/c").rename(shared)
+    (tmp_path / ".agents/skills/c").symlink_to(shared)
+    assert not [a for a in _actions(tmp_path) if a[1] == "explicit_only"]
+    (tmp_path / ".agents/skills/c").unlink()
+    _write(tmp_path, ".claude/commands/café.md", "---\ndescription: c\n---\nc\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "c")
+    _write(tmp_path, ".agents/skills/café/SKILL.md", "---\nname: café\ndescription: c\n---\nc\n")
+    (tmp_path / ".claude/commands/café.md").unlink()
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "d")
+    assert ("command", "explicit_only", ".agents/skills/café/agents/openai.yaml") in _actions(tmp_path)

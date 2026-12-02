@@ -61,12 +61,15 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    too: project rules move to `docs/agents/rules/*.md` and skills to `.agents/skills/*/`, each linked
    back from `.claude/` so Claude and Codex both read one copy; top-level commands in
    `.claude/commands/*.md` become skills (Claude keeps `/name`, Codex runs `$name` only when asked); Codex agents in
-   `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. When `/setup` is
-   rerun on a project set up by an earlier release, the same plan holds the upgrade steps: `generate` for Codex agents that no longer match their
-   Claude file, and `explicit_only` for skills converted from commands before 0.24.2 (it adds the Codex policy that
-   runs them only when asked). List every `conflict` (left untouched)
+   `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. List every `conflict` (left untouched)
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
    it with `--apply` and report any failed action.
+
+   When `/setup` is rerun on a project set up by an earlier release, the same plan holds the upgrade steps.
+   `generate` refreshes Codex agents that no longer match their Claude file. `explicit_only` adds the Codex policy
+   that runs a skill only when asked to each skill converted from a command before 0.24.2; it is found in git
+   history (a commit that deleted the command and added the skill), so a shallow clone or uncommitted conversion
+   shows none.
 
    When the root common file is over 150 lines, offer to split it into a router and reference docs, so
    every session loads only what every task needs. Offer it only in a git repository where
