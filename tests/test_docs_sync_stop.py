@@ -192,3 +192,41 @@ def test_missing_stale_mirrors_key_is_empty():
 def test_mirror_fix_only_regenerates_agents():
     res = dict(result(), stale_mirrors=[{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}])
     assert "--apply --kind agent" in docs_sync_stop.decide(res, FRESH, "block")[0]["reason"]
+
+
+NOTICE = "consider /cost-aware-orchestrator:docs-coverage"
+
+
+def uncovered(n, **kw):
+    r = result(**kw)
+    r["uncovered"] = [f"a/f{i}.py" for i in range(n)]
+    return r
+
+
+def test_coverage_notice_over_the_hint_once_per_session():
+    out, state = docs_sync_stop.decide(uncovered(11), FRESH, "block")
+    assert out == {"systemMessage": f"[cost-aware-orchestrator] 11 changed files no doc covers; {NOTICE}."}
+    assert state["coverage_noticed"] is True
+    assert docs_sync_stop.decide(uncovered(11), state, "block")[0] is None
+
+
+def test_coverage_notice_at_or_under_the_hint_or_off():
+    assert docs_sync_stop.decide(uncovered(10), FRESH, "report")[0] is None
+    assert docs_sync_stop.decide(uncovered(50), FRESH, "report", coverage_hint=0)[0] is None
+    assert NOTICE in docs_sync_stop.decide(uncovered(4), FRESH, "report", coverage_hint=3)[0]["systemMessage"]
+
+
+def test_coverage_notice_rides_on_a_block_once():
+    r = uncovered(12, docs=[("AGENTS.md", "a/b.py")])
+    out, state = docs_sync_stop.decide(r, FRESH, "block")
+    assert out["decision"] == "block" and NOTICE in out["systemMessage"]
+    out, _ = docs_sync_stop.decide(r, state, "block")
+    assert out is None
+
+
+def test_hook_uses_the_configured_coverage_hint(git_repo):  # noqa: F811
+    commit(git_repo, {"AGENTS.md": "Nothing here.\n"})
+    write(git_repo, {f"lib/m{i}.py": "x = 1\n" for i in range(12)})
+    assert NOTICE in hook(git_repo, {"session_id": "s1"})["systemMessage"]
+    (git_repo / ".claude" / "orchestrator.config.json").write_text(json.dumps({"docs_sync": {"coverage_hint": 0}}))
+    assert hook(git_repo, {"session_id": "s2"}) is None

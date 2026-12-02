@@ -3,8 +3,9 @@
 
 Runs ``docs_check.check`` on the working tree. In ``block`` mode (the default) a change-related dead
 path blocks the stop up to three times per session, then stays silent; each doc to review blocks
-once per session; older dead paths in untouched docs get one notice. ``report`` mode only prints
-notices. Session state lives in ``.claude/orchestrator/docs-sync/<session_id>.json``. No git, no
+once per session; older dead paths in untouched docs get one notice. More changed files than
+``docs_sync.coverage_hint`` that no doc covers get one notice suggesting the coverage audit; it never
+blocks. ``report`` mode only prints notices. Session state lives in ``.claude/orchestrator/docs-sync/<session_id>.json``. No git, no
 instruction docs, ``stop_hook: off`` or ``automatic: false``: silent. Any error: a one-line notice.
 """
 
@@ -45,10 +46,11 @@ def _lines(entries: list) -> str:
 
 def _normal(state: dict) -> dict:
     return {"seen_docs": list(state.get("seen_docs", [])), "dead": dict(state.get("dead", {})),
-            "dead_noticed": bool(state.get("dead_noticed")), "mirrors_seen": list(state.get("mirrors_seen", []))}
+            "dead_noticed": bool(state.get("dead_noticed")), "mirrors_seen": list(state.get("mirrors_seen", [])),
+            "coverage_noticed": bool(state.get("coverage_noticed"))}
 
 
-def decide(result: dict, state: dict, mode: str) -> tuple:
+def decide(result: dict, state: dict, mode: str, coverage_hint: int = 10) -> tuple:
     """``(hook output or None, new state)`` for one stop; pure, so every rule is testable without git."""
     state = _normal(state)
     related = [d for d in result["dead_paths"] if d["related"]]
@@ -60,6 +62,11 @@ def decide(result: dict, state: dict, mode: str) -> tuple:
         state["dead_noticed"] = True
         notes.append(f"[{PLUGIN}] {len(unrelated)} older dead path(s) in instruction docs; "
                      "see docs_check.py report.")
+    uncovered = result.get("uncovered", [])
+    if coverage_hint and len(uncovered) > coverage_hint and not state["coverage_noticed"]:
+        state["coverage_noticed"] = True  # never a reason to block: one suggestion per session
+        notes.append(f"[{PLUGIN}] {len(uncovered)} changed files no doc covers; "
+                     "consider /cost-aware-orchestrator:docs-coverage.")
     if mode == "block":
         blocking = [k for k in sorted(keys) if state["dead"].get(k, 0) < MAX_DEAD_BLOCKS]
         if blocking:
@@ -117,7 +124,8 @@ def main() -> int:
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd())
     try:
         config = load_config(root)
-        mode = docs_check.settings(config)["stop_hook"]
+        opts = docs_check.settings(config)
+        mode = opts["stop_hook"]
         if mode == "off" or config.get("automatic") is False:
             return 0
         result = docs_check.check(root, config=config)
@@ -133,7 +141,7 @@ def main() -> int:
                 state = {}
         else:
             mode = "report"  # no state to count blocks with: never block
-        out, new_state = decide(result, state, mode)
+        out, new_state = decide(result, state, mode, opts["coverage_hint"])
         if SAFE_SESSION.fullmatch(session) and new_state != _normal(state):
             _save(directory, session, new_state)
     except Exception as exc:  # noqa: BLE001 - a hook must never fail the stop
