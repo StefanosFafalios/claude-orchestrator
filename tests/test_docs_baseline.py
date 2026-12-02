@@ -186,3 +186,10 @@ def test_old_agents_pointer_still_names_the_router(git_repo):  # noqa: F811
                      "b/AGENTS.md": old.replace("x/", "../x/")})
     state = docs_baseline.router_state(git_repo)
     assert state["router"] == "x/C.md" and state["inline"] == []
+
+
+def test_old_crlf_agents_pointer_is_a_pointer(git_repo):  # noqa: F811
+    write(git_repo, {"AGENTS.md": "Read and follow `x/C.md`: it holds all project instructions for every agent.\r\n",
+                     "x/C.md": "R\n"})
+    state = docs_baseline.router_state(git_repo)
+    assert state["router"] == "x/C.md" and state["inline"] == []

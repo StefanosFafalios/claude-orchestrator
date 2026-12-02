@@ -198,7 +198,26 @@ def new_common(root):
     template = TEMPLATE.read_text(encoding='utf-8')
     for name in ('test', 'lint', 'typecheck'):
         template = template.replace('{{' + name + '}}', str(commands.get(name) or 'Not configured'))
-    return template.encode('utf-8')
+    return agent_files_rows(root, template).encode('utf-8')
+
+
+AGENT_FILE_SOURCES = {'docs/agents/rules/': ('docs/agents/rules', '.claude/rules'),
+                      '.agents/skills/': ('.agents/skills', '.claude/skills', '.claude/commands'),
+                      '.claude/agents/': ('.claude/agents',), '.codex/agents/': ('.claude/agents',)}
+
+
+def agent_files_rows(root, template):
+    """Keep the template's ``## Agent files`` rows for kinds the project has; drop the section when none."""
+    head, sep, rest = template.partition('## Agent files\n')
+    if not sep:
+        return template
+    section, nxt, tail = rest.partition('\n## ')
+    rows = [line for line in section.split('\n') if not line.startswith('| ') or line.startswith('| Where')
+            or any(line.startswith('| ' + where) and any((root / d).exists() for d in dirs)
+                   for where, dirs in AGENT_FILE_SOURCES.items())]
+    if not any(line.startswith('| ') and not line.startswith('| Where') for line in rows):
+        return head + '## ' + tail if nxt else head.rstrip('\n') + '\n'
+    return head + sep + '\n'.join(rows) + nxt + tail
 
 
 def stage(path, data, mode):

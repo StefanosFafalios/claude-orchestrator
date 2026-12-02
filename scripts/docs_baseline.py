@@ -26,7 +26,7 @@ PYPROJECT_TOOLS = {"pytest": "pytest", "ruff": "ruff check .", "mypy": "mypy ."}
 TOOL_RX = re.compile(r"^\[tool\.(pytest|ruff|mypy)\b", re.M)
 MAKE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?!=)", re.M)
 RUN_RX = re.compile(r"^(\s*(?:-\s+)?)run:[ \t]*(.*?)\s*$")
-AGENTS_RX = re.compile("|".join(re.escape(p).replace(re.escape("{}"), "(?P<t{}>.+?)".format(i))
+AGENTS_RX = re.compile("|".join(re.escape(p.rstrip("\n")).replace(re.escape("{}"), "(?P<t{}>.+?)".format(i)) + r"\r?\n?"
                                  for i, p in enumerate(AGENTS_POINTERS)))
 
 

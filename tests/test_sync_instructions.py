@@ -309,3 +309,16 @@ def test_old_agents_pointer_is_rewritten_not_moved(tmp_path):
     assert (tmp_path / "AGENTS.md").read_bytes().startswith(b"Read and follow `docs/AI_CONTEXT.md` first:")
     assert (tmp_path / "docs/AI_CONTEXT.md").read_bytes() == b"# Rules\n"
     assert "stale_pointers" not in run(tmp_path)["directories"][0]
+
+
+def test_new_router_maps_only_existing_agent_files(tmp_path):
+    run(tmp_path, "--apply")
+    assert b"## Agent files" not in (tmp_path / "docs/AI_CONTEXT.md").read_bytes()
+    other = tmp_path / "other"
+    (other / ".claude/agents").mkdir(parents=True)
+    (other / ".claude/commands").mkdir()
+    run(other, "--apply")
+    text = (other / "docs/AI_CONTEXT.md").read_text()
+    section = text.split("## Agent files", 1)[1].split("\n## ", 1)[0]
+    assert ".agents/skills/" in section and ".claude/agents/" in section and ".codex/agents/" in section
+    assert "docs/agents/rules/*.md |" not in section
