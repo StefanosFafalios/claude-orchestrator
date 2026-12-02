@@ -15,6 +15,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import docs_baseline
 import docs_check
 from engine_state import load_config
 
@@ -137,6 +138,8 @@ def _candidates(root: Path, universe: list, refs: list, opts: dict) -> dict:
         workflow, compose = docs_check._matches(path, WORKFLOWS), COMPOSE.fullmatch(os.path.basename(path))
         if path.endswith(".md") or path in refs or (docs_check._matches(path, skip) and not (workflow or compose)):
             continue
+        if os.path.basename(path).startswith(".env"):  # secrets live there: never read, even for names
+            continue
         text = text_of(path)
         if text is None:
             continue
@@ -191,8 +194,12 @@ def _read(root: Path, rel: str) -> str:
     return docs_check._read(root, rel) or ""
 
 
-def collect(root: Path, months: int = 6, config: dict | None = None) -> dict:
-    """The full evidence as one JSON-ready dict; ``skipped`` instead when git is missing or ``root`` is no repo."""
+def collect(root: Path, months: int = 6, config: dict | None = None, baseline: bool = False) -> dict:
+    """The full evidence as one JSON-ready dict; ``skipped`` instead when git is missing or ``root`` is no repo.
+
+    ``router`` (always) is the router check behind the summary's baseline suggestion; ``baseline`` adds the project
+    map of ``docs_baseline.baseline``.
+    """
     config = load_config(root) if config is None else config
     docs_check.settings(config)  # invalid config fails before any git call
     try:
@@ -211,9 +218,12 @@ def collect(root: Path, months: int = 6, config: dict | None = None) -> dict:
         churn = _churn(root, kind, base)
     except docs_check.GitError as exc:
         return {"months": months, "skipped": str(exc)}
-    return {"months": months, "base": base, "base_kind": kind, "commits": len(subjects),
-            "uncovered": report["uncovered"], "churn": churn, "subjects": subjects,
-            "candidates": candidates, "written_from": written}
+    result = {"months": months, "base": base, "base_kind": kind, "commits": len(subjects),
+              "uncovered": report["uncovered"], "churn": churn, "subjects": subjects,
+              "candidates": candidates, "written_from": written, "router": docs_baseline.router_state(root)}
+    if baseline:
+        result["baseline"] = docs_baseline.baseline(root, universe, docs, opts)
+    return result
 
 
 def write(root: Path, result: dict) -> Path:
@@ -246,5 +256,14 @@ def summary(result: dict, path: str) -> str:
     counts = ", ".join(f"{k} {len(v)}" for k, v in result["candidates"].items())
     lines.append(f"candidates (heuristic, not facts): {counts}")
     lines.append(f"Written from lists with new files: {len(result['written_from'])}")
+    base = result.get("baseline")
+    if base:
+        lines.append(f"baseline router: {base['router'] or 'none'} ({base['router_lines']} lines, "
+                     f"{len(base['router_placeholders'])} placeholders)")
+        bare = [p["dir"] for p in base["packages"] if not p["context"]]
+        lines.append(f"packages without a nested AI_CONTEXT.md: {len(bare)}" + (f"  {_first(bare)}" if bare else ""))
+        lines.append(f"command candidates: {len(base['commands'])}; repeated paragraphs: {len(base['repeated'])}")
+    elif not result["router"]["router"] or result["router"]["router_placeholders"]:
+        lines.append("no project baseline yet: run /cost-aware-orchestrator:docs-coverage --baseline")
     lines.append(f"full evidence: {path}")
     return "\n".join(lines)

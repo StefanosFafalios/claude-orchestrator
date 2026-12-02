@@ -349,10 +349,11 @@ def main(argv: list | None = None) -> int:
     report.add_argument("--since", help="compare against this commit, so committed changes count too")
     coverage = sub.add_parser("coverage", help="collect the coverage audit's evidence into a file, print a summary")
     coverage.add_argument("--months", type=int, default=6, help="how far back to look (default 6)")
+    coverage.add_argument("--baseline", action="store_true", help="add the project map for a first set of docs")
     args = parser.parse_args(argv)
     root = project_dir()
     if args.command == "coverage":
-        return _coverage(root, args.months)
+        return _coverage(root, args.months, args.baseline)
     base = "HEAD"
     try:
         if args.since:
@@ -372,14 +373,14 @@ def main(argv: list | None = None) -> int:
     return 1 if result["dead_paths"] else 0
 
 
-def _coverage(root: Path, months: int) -> int:
+def _coverage(root: Path, months: int, baseline: bool = False) -> int:
     import docs_coverage  # imported here: it imports this module
 
     if months <= 0:
         print("error: --months must be a positive integer", file=sys.stderr)
         return 2
     try:
-        result = docs_coverage.collect(root, months)
+        result = docs_coverage.collect(root, months, baseline=baseline)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

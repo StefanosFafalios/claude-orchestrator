@@ -170,3 +170,10 @@ def layout(universe: list) -> dict:
     exts = Counter(Path(p).suffix for p in universe if Path(p).suffix)
     return {"dirs": [{"dir": d, "files": n} for d, n in sorted(dirs.items(), key=lambda e: (-e[1], e[0]))],
             "extensions": [{"ext": e, "files": n} for e, n in sorted(exts.items(), key=lambda e: (-e[1], e[0]))[:5]]}
+
+
+def baseline(root: Path, universe: list, docs: list, opts: dict) -> dict:
+    """The whole baseline evidence for ``coverage --baseline``."""
+    files = readable(universe, opts)
+    return dict(router_state(root), docs=doc_state(root, docs, universe), packages=packages(files),
+                commands=commands(root, files), layout=layout(files), repeated=repeated(root, docs))
