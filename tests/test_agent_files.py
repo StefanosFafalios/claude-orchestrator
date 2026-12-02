@@ -240,13 +240,27 @@ def test_block_scalar_descriptions():
 def test_tools_limits_carry_over():
     def agent(tools):
         return _toml(agent_files.codex_agent(".claude/agents/q.md", f"---\nname: q\ndescription: d\n{tools}---\nBody.\n"))
-    read_only = agent("tools: Read, Grep, Glob\n")
-    assert read_only["features"] == {"shell_tool": False}
-    assert read_only["developer_instructions"].startswith("Body.\n") and "Read-only" in read_only["developer_instructions"]
-    with_bash = agent("tools:\n  - Read\n  - Bash\n")
-    assert "features" not in with_bash and "Read-only" in with_bash["developer_instructions"]
-    for full in (agent(""), agent("tools: Read, Edit, Bash\n")):
-        assert "features" not in full and full["developer_instructions"] == "Body.\n"
+    for read_only in ("tools: Read, Grep, Glob\n", "tools:\n  - Read\n  - Bash\n", "tools:\n- Read\n- Grep\n",
+                      "tools: [Read, \"Bash(git log:*)\"]\n"):
+        out = agent(read_only)
+        assert "features" not in out, read_only  # Codex reads files through its shell: never turn it off
+        assert out["developer_instructions"].startswith("Body.\n") and "Read-only" in out["developer_instructions"], read_only
+    for full in (agent(""), agent("tools: Read, Edit, Bash\n"), agent("tools: Read, Write(src/**)\n")):
+        assert full["developer_instructions"] == "Body.\n"
+
+
+def test_stale_mirrors_skips_targets_newer_than_their_source(tmp_path, monkeypatch):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _apply(tmp_path)
+    source, target = tmp_path / ".claude/agents/r.md", tmp_path / ".codex/agents/r.toml"
+    os.utime(source, ns=(1, 1))
+    calls = []
+    real = agent_files.codex_agent
+    monkeypatch.setattr(agent_files, "codex_agent", lambda *a: calls.append(a) or real(*a))
+    assert agent_files.stale_mirrors(tmp_path) == [] and calls == []
+    source.write_text(AGENT.replace("Be terse.", "Be brief."))
+    os.utime(target, ns=(1, 1))
+    assert len(agent_files.stale_mirrors(tmp_path)) == 1 and len(calls) == 1
 
 
 def test_converted_command_is_explicit_only(tmp_path):

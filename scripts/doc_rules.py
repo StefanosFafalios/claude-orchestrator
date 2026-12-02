@@ -87,8 +87,7 @@ def _glob_rx(glob: str) -> str:
             out, i = out + "[^/]*", i + 1
         elif glob[i] == "?":
             out, i = out + "[^/]", i + 1
-        elif glob[i] == "{" and _close(glob, i) is not None:
-            end = _close(glob, i)
+        elif glob[i] == "{" and (end := _close(glob, i)) is not None:
             out, i = out + "(?:" + "|".join(_glob_rx(p) for p in _split(glob[i + 1:end])) + ")", end + 1
         else:
             out, i = out + re.escape(glob[i]), i + 1

@@ -81,9 +81,10 @@ the brief names plus the working tree's changes; absolute paths inside the proje
 `scripts/agent_files.py` shares a consuming project's knowledge with Codex: `.claude/rules/*` and
 `.claude/skills/*` become relative links to `docs/agents/rules/*.md` and `.agents/skills/*/`, commands become
 skills (an `openai.yaml` policy in each skill's `agents` folder makes them explicit-only in Codex), and `.codex/agents/*.toml` is generated
-from `.claude/agents/*.md` (a `tools:` limit becomes `features.shell_tool = false` without `Bash` and a read-only
-instruction without an editing tool; an agent that loses its description loses its TOML). `docs_check.py` reports
-a drifted generated file in `stale_mirrors`, reading no agent file until one has been generated, and the `Stop`
+from `.claude/agents/*.md` (a `tools:` limit without an editing tool becomes a read-only instruction; an agent that loses its description
+loses its TOML). `docs_check.py` reports
+a drifted generated file in `stale_mirrors`, reading no agent file until one has been generated nor one older than
+its TOML, and the `Stop`
 hook blocks on it once each time it drifts.
 
 ## OpenRouter runners

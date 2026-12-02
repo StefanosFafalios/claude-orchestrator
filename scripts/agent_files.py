@@ -47,8 +47,8 @@ def _block(front, key: str):
         if line.startswith(key + ":"):
             rest = []
             for item in front[i + 1:]:
-                if item[:1] not in (" ", "\t") and item.strip():
-                    break
+                if item[:1] not in (" ", "\t") and item.strip() and not item.startswith("- "):
+                    break  # the next key; a zero-indented "- item" still belongs to this one
                 rest.append(item.strip())
             return line[len(key) + 1:].strip(), rest
     return None, []
@@ -69,7 +69,8 @@ def _tools(front) -> set | None:
     if value is None:
         return None
     items = value.strip("[]").split(",") if value else [r[2:] for r in rest if r.startswith("- ")]
-    return {t.strip().strip("'\"") for t in items if t.strip()} or None
+    names = {t.strip().strip("'\"").split("(")[0].strip() for t in items}  # Bash(git log:*) is Bash
+    return names - {""} or None
 
 
 def _toml(value: str) -> str:
@@ -89,8 +90,8 @@ def codex_agent(source_rel: str, text: str) -> str | None:
     """The Codex agent TOML for a Claude agent file; ``None`` when it has no ``description``.
 
     The Claude model is left out (Claude model names mean nothing to Codex, so the agent inherits Codex's model).
-    A ``tools:`` limit carries over as far as Codex allows: no ``Bash`` turns the shell tool off; no editing tool
-    becomes a read-only instruction (a Codex agent cannot set its own sandbox).
+    A ``tools:`` limit without an editing tool becomes a read-only instruction: a Codex agent cannot set its own
+    sandbox, and its shell stays on because Codex reads files through it.
     """
     front, body = _front(text)
     description = _field(front, "description")
@@ -103,8 +104,6 @@ def codex_agent(source_rel: str, text: str) -> str | None:
              f"description = {_toml(description)}"]
     if effort in EFFORTS:
         lines.append(f"model_reasoning_effort = {_toml(effort)}")
-    if tools is not None and "Bash" not in tools:
-        lines.append("features.shell_tool = false")
     lines.append(f"developer_instructions = {_toml(body)}")
     return "\n".join(lines) + "\n"
 
@@ -128,13 +127,25 @@ def _generated(root: Path) -> dict:
     return generated
 
 
-def _pairs(root: Path) -> list:
-    """``(source rel, target rel, wanted TOML or None)`` per Claude agent."""
+def _newer(target: Path, source: Path) -> bool:
+    """True when ``target`` was written after ``source`` last changed, so it cannot have drifted from it."""
+    try:
+        return target.stat().st_mtime_ns > source.stat().st_mtime_ns
+    except OSError:
+        return False
+
+
+def _pairs(root: Path, skip=None) -> list:
+    """``(source rel, target rel, wanted TOML or None)`` per Claude agent, leaving out pairs ``skip(source, target)``
+    accepts so their files are never read."""
     sources = sorted((root / AGENTS).glob("*.md")) if (root / AGENTS).is_dir() else []
     pairs = []
     for path in sources:
-        rel, text = path.relative_to(root).as_posix(), _read(path)
-        pairs.append((rel, f"{CODEX_AGENTS}/{path.stem}.toml", text if text is None else codex_agent(rel, text)))
+        rel, target = path.relative_to(root).as_posix(), f"{CODEX_AGENTS}/{path.stem}.toml"
+        if skip and skip(rel, target):
+            continue
+        text = _read(path)
+        pairs.append((rel, target, text if text is None else codex_agent(rel, text)))
     return pairs
 
 
@@ -163,7 +174,7 @@ def stale_mirrors(root: Path) -> list:
     generated = _generated(root)
     if not generated:  # checked first: the Stop hook calls this on every stop
         return []
-    stale = [{"source": s, "target": t} for s, t, wanted in _pairs(root)
+    stale = [{"source": s, "target": t} for s, t, wanted in _pairs(root, skip=lambda s, t: _newer(root / t, root / s))
              if (t in generated or not (root / t).exists())
              and (wanted is None and t in generated and _read(root / s) is not None
                   or wanted is not None and (not (root / t).exists() or _read(root / t) != wanted))]
