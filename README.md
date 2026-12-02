@@ -247,28 +247,16 @@ For example, `routing.implementation.complex.types.frontend` can be:
 
 Type rows require `models` and `effort`; `model_effort` is optional.
 
-**Adaptive split.** When several engines are healthy, standard and complex tasks are
-shared between Claude and Codex in proportion to each engine's headroom (remaining quota above
-the near-limit line). For example,
-Claude at 90% and Codex at 45% gives Codex about 24% of tasks. As
-one engine gets closer to its limit, more work goes to the others. The choice is a
-deterministic hash of the prompt and session, so the same prompt in a session routes the same way.
+How the rows are used, in short (the full rules, including fallback and effort precedence, are in
+[`routing-policy.md`](skills/cost-aware-orchestration/references/routing-policy.md)):
 
-**Re-tiering.** The model chooses the initial route; the Haiku scout or the
-implementer may correct it once per task (never below the safety floor; critical is never downgraded).
-
-**Capability-based review.** Review rows are ordered cheapest first, and the reviewer is
-the first model in the task's row that is at least as capable as the implementer, on
-whichever engine can serve it. The top models (Fable, GPT-6.2-astra) review only
-supercritical work, so below it the strongest implementer (Opus) is reviewed by a model
-within 3 points of it (e.g. Gemini 4 Carbon, Sonnet). It is never the exact same model that implemented (on any
-engine). Trivial tasks get no model review: the tests and lint gate them. The main review covers correctness, efficiency and security; a cheap haiku `style-reviewer`
-covers standards, best practices and code/text reduction (set `review.split` to false to merge them).
-
-**Test gate.** If the project's tests fail, the same engine gets one fix pass with only
-the failing output. If they still fail, another engine at the same tier (or the
-architecture model) gets one try, then it stops and asks you. The review then uses a model
-that wrote none of the code.
+- **Adaptive split.** Standard and complex tasks are shared between healthy Claude and Codex in
+  proportion to each engine's headroom; the same prompt in a session always routes the same way.
+- **Re-tiering.** The scout or the implementer may correct the route once per task; critical is never downgraded.
+- **Review.** The reviewer is the cheapest model in the row at least as capable as the implementer (within 3
+  points below supercritical) and never the model that implemented. Trivial tasks get no model review. A cheap
+  `style-reviewer` covers standards and reduction (`review.split: false` merges it into the main review).
+- **Test gate.** A failing test run gets one fix pass, then one try on another engine, then it stops and asks you.
 
 **Doc updates.** Once a nontrivial task passes its tests and review, a cheap `doc-updater`
 pass checks whether the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`, `AGENTS.md`,
@@ -296,11 +284,6 @@ names a list the docs must keep complete. After pulling or merging
 other people's commits, run `/cost-aware-orchestrator:docs-sync --since ORIG_HEAD`. Every docs pass
 (`/smart-task`, the session's last step, `/docs-sync`) starts from this report; `doc-updater` lists the
 docs it verified unchanged and the README-type docs it leaves to you (`user_docs`).
-
-When an engine is constrained (near limit or limited), its work goes to another usable
-engine at the equivalent tier. Critical implementation lists only the strongest
-implementing model, so it moves only to an engine that serves that same model (OpenRouter
-serves Opus, after your yes); without one it stops for a human.
 
 **Subscriptions first.** Claude and Codex are prepaid, so they are always tried first, in row
 order. OpenRouter bills per token and is never used without your yes: when no subscription
@@ -332,18 +315,10 @@ model, so the others work only as fallbacks and reviewers.
 
 ## Supercritical tier
 
-For work that needs the best available reasoning rather than more size: problems beyond
-current state of the art, novel algorithms or proofs, root causes that defeated a critical
-attempt. It is chosen by the model's classification, your explicit request, or a re-tier
-after a failed critical attempt (there is no keyword floor).
-
-- The top model **reasons, maps the work into tasks and reviews. It never implements**:
-  each planned task is implemented on its own tier, at most `critical`.
-- **Its effort is `medium` by default.** An effort explicitly named by you is recorded with
-  `engine_state.py set-effort --task-id <id> --effort <e>` and also applies to child tasks.
-  Configurations that opt into an `ask` row retain the former ask flow.
-- It keeps critical's safeguards: architect required, never downgraded, human review when
-  engines are constrained.
+For work beyond known solutions (novel algorithms, root causes that defeated a critical attempt). The top
+model plans, maps the work into tasks and reviews; it never implements, and each task runs on its own tier.
+It runs at `medium` effort unless you name one. See
+[`routing-policy.md`](skills/cost-aware-orchestration/references/routing-policy.md#supercritical).
 
 ## Capability map
 

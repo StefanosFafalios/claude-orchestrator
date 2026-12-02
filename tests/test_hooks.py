@@ -514,3 +514,11 @@ def test_guard_allows_reviewer_and_drops_old_names(project):
     assert dispatch(project, "cost-aware-orchestrator:reviewer", "review diff")[0] == "allow"
     from validate_agent_dispatch import AGENTS
     assert "reviewer" in AGENTS and not {"verifier", "codex-reviewer"} & AGENTS
+
+
+def test_policy_skill_defers_classification_to_the_injected_context():
+    import re
+    skill = (Path(__file__).resolve().parents[1] / "skills/cost-aware-orchestration/SKILL.md").read_text()
+    step1, step2 = (re.search(rf"^{n}\. .*?(?=^\d+\. )", skill, re.M | re.S).group(0) for n in (1, 2))
+    assert "injected context" in step1 and "Create .claude/orchestrator.config.json" not in step1
+    assert "injected context" in step2 and "min_confidence" not in step2  # the hook's decider line says it
