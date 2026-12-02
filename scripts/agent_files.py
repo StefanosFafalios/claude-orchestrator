@@ -49,7 +49,7 @@ def _block(front, key: str):
             for item in front[i + 1:]:
                 if item[:1] not in (" ", "\t") and item.strip() and not item.startswith("- "):
                     break  # the next key; a zero-indented "- item" still belongs to this one
-                rest.append(item.strip())
+                rest.append(item.rstrip())
             return line[len(key) + 1:].strip(), rest
     return None, []
 
@@ -57,7 +57,11 @@ def _block(front, key: str):
 def _field(front, key: str) -> str | None:
     value, rest = _block(front, key)
     if value and value[0] in "|>":  # a block scalar: literal keeps line breaks, folded joins with spaces
-        return ("\n" if value[0] == "|" else " ").join(rest).strip()
+        first = next((r for r in rest if r.strip()), "")
+        lines = [r[len(first) - len(first.lstrip()):] for r in rest]  # dedent by the first line's indent
+        if value[0] == "|":
+            return "\n".join(lines).strip("\n")
+        return "\n".join(" ".join(p.split("\n")) for p in "\n".join(lines).strip("\n").split("\n\n"))
     if value and len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
         return value[1:-1]
     return value
@@ -68,9 +72,9 @@ def _tools(front) -> set | None:
     value, rest = _block(front, "tools")
     if value is None:
         return None
-    items = value.strip("[]").split(",") if value else [r[2:] for r in rest if r.startswith("- ")]
-    names = {t.strip().strip("'\"").split("(")[0].strip() for t in items}  # Bash(git log:*) is Bash
-    return names - {""} or None
+    items = value.strip("[]").split(",") if value else [r.strip()[2:] for r in rest if r.strip().startswith("- ")]
+    names = {t.strip().strip("'\"").split("(")[0].strip() for t in items} - {""}  # Bash(git log:*) is Bash
+    return names if names or value == "[]" else None  # tools: [] means no tools at all
 
 
 def _toml(value: str) -> str:
@@ -345,7 +349,9 @@ def _do(root: Path, act: dict) -> None:
     elif act["action"] == "convert":
         name = source.stem
         _write(target, as_skill(name, source.read_text(encoding="utf-8")))
-        _write(target.parent / "agents" / "openai.yaml", EXPLICIT_ONLY)
+        policy = target.parent / "agents" / "openai.yaml"
+        if not os.path.lexists(policy):  # a hand-written policy is the owner's choice
+            _write(policy, EXPLICIT_ONLY)
         link = root / CLAUDE_SKILLS / name
         if not os.path.lexists(link):
             link.parent.mkdir(parents=True, exist_ok=True)

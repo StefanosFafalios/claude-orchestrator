@@ -117,3 +117,23 @@ def test_nested_brace_globs():
 def test_absolute_paths_inside_the_root_match(tmp_path):
     _tree(tmp_path)
     assert doc_rules.matching(tmp_path, [str(tmp_path / "pkg/a.py")]) == doc_rules.matching(tmp_path, ["pkg/a.py"])
+
+
+def test_unbalanced_braces_match_literally():
+    assert doc_rules.glob_match("src/{a,b.py", "src/{a,b.py")
+    assert not doc_rules.glob_match("src/{a,b.py", "src/a")
+
+
+def test_nested_braces_through_rule_frontmatter(tmp_path):
+    _rule(tmp_path, "web.md", ["src/*.{ts,{js,mjs}}"], "WEB RULE")
+    assert doc_rules.matching(tmp_path, ["src/a.mjs"])["rules"] == ["docs/agents/rules/web.md"]
+
+
+def test_absolute_paths_through_links(tmp_path):
+    _tree(tmp_path)
+    outside = tmp_path.parent / (tmp_path.name + "-out")
+    outside.mkdir()
+    (tmp_path / "out").symlink_to(outside)
+    (tmp_path / "inner").symlink_to(tmp_path / "pkg")
+    assert doc_rules.matching(tmp_path, [str(tmp_path / "out/a.py")])["rules"] == ["docs/agents/rules/all.md"]
+    assert "docs/agents/rules/py.md" in doc_rules.matching(tmp_path, [str(tmp_path / "inner/a.py")])["rules"]

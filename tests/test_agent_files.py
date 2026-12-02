@@ -313,3 +313,23 @@ def test_prices_are_not_claude_only_syntax(tmp_path):
     _write(tmp_path, ".claude/commands/c.md", "---\ndescription: c\n---\nCosts $1.19 or $2,000; pass $1.\n")
     warns = [a["reason"] for a in agent_files.plan(tmp_path) if a["action"] == "warn"]
     assert warns == ["uses Claude-only syntax ($1); check it under Codex"]
+
+
+def test_block_scalars_keep_indentation_and_paragraphs():
+    def desc(block):
+        return _toml(agent_files.codex_agent(".claude/agents/q.md", f"---\nname: q\ndescription: {block}\nmodel: x\n---\nb\n"))["description"]
+    assert desc("|\n  a\n    b\n\n  c") == "a\n  b\n\nc"
+    assert desc(">-\n  a\n  b\n\n  c") == "a b\nc"
+
+
+def test_empty_tools_list_is_read_only():
+    out = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: d\ntools: []\n---\nBody.\n")
+    assert "Read-only" in _toml(out)["developer_instructions"]
+
+
+def test_convert_keeps_a_hand_written_codex_policy(tmp_path):
+    command = _write(tmp_path, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun it\n")
+    _write(tmp_path, ".agents/skills/c/SKILL.md", agent_files.as_skill("c", command.read_text()))
+    _write(tmp_path, ".agents/skills/c/agents/openai.yaml", "interface:\n  display_name: C\n")
+    _apply(tmp_path)
+    assert (tmp_path / ".agents/skills/c/agents/openai.yaml").read_text() == "interface:\n  display_name: C\n"
