@@ -7,6 +7,7 @@ paths:
   - "scripts/review_run.py"
   - "scripts/decide_route.py"
   - "scripts/engine_state.py"
+  - "hooks/scripts/inject_orchestration_context.py"
   - "workflows/**"
 ---
 # Wrappers and exit codes
