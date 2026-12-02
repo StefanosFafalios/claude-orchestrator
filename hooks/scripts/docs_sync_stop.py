@@ -141,7 +141,8 @@ def main() -> int:
                 state = {}
         else:
             mode = "report"  # no state to count blocks with: never block
-        out, new_state = decide(result, state, mode, opts["coverage_hint"])
+        hint = opts["coverage_hint"] if SAFE_SESSION.fullmatch(session) else 0  # no state: it would repeat
+        out, new_state = decide(result, state, mode, hint)
         if SAFE_SESSION.fullmatch(session) and new_state != _normal(state):
             _save(directory, session, new_state)
     except Exception as exc:  # noqa: BLE001 - a hook must never fail the stop

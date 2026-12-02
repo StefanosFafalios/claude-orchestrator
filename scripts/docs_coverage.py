@@ -25,21 +25,29 @@ NAME = r"([A-Z_][A-Z0-9_]*)"
 CODE_ENV = re.compile(rf"""(?:[gG]etenv|environ\.get|environ\.setdefault|env::var)\(\s*["']{NAME}["']"""
                       rf"""|environ\[\s*["']{NAME}["']\s*\]|process\.env\.{NAME}\b|process\.env\[\s*["']{NAME}["']""")
 SHELL_REF = re.compile(rf"\${{?{NAME}")
-SHELL_SET = re.compile(rf"(?:^|[\s;(])(?:(?:local|export|readonly|declare)\s+(?:-\w+\s+)*)?{NAME}="
-                       rf"|\bfor\s+{NAME}\s+in\b|\bread\s+(?:-\w+\s+)*{NAME}|\b(?:local|readonly)\s+{NAME}\b", re.M)
+NAMES = r"([A-Z_][A-Z0-9_]*(?:[ \t]+[A-Z_][A-Z0-9_]*)*)"  # read assigns every name it is given
+SHELL_SET = re.compile(rf"(?:^|[\s;(])(?:(?:local|export|readonly|declare|typeset)\s+(?:-\w+\s+)*)?{NAME}="
+                       rf"|\bfor\s+{NAME}\s+in\b|\bread\s+(?:-\w+\s+)*{NAMES}"
+                       rf"|\b(?:local|readonly|declare|typeset|mapfile|readarray)\s+(?:-\w+\s+)*{NAME}\b"
+                       rf"""|\bgetopts\s+(?:"[^"]*"|'[^']*'|\S+)\s+{NAME}\b|\bprintf\s+-v\s+{NAME}\b""", re.M)
 SHELL_BUILTINS = {"HOME", "PATH", "PWD", "OLDPWD", "USER", "SHELL", "TMPDIR", "IFS", "RANDOM", "LINENO", "SECONDS",
-                  "HOSTNAME", "LANG", "TERM", "BASH_SOURCE", "BASH_VERSION"}
+                  "HOSTNAME", "LANG", "TERM", "BASH_SOURCE", "BASH_VERSION", "REPLY", "OPTARG", "OPTIND", "OPTERR",
+                  "UID", "EUID", "PPID", "GROUPS", "PIPESTATUS", "BASH_REMATCH", "FUNCNAME", "SHLVL", "PS1", "PS4"}
 WORKFLOWS = (".github/workflows/*.yml", ".github/workflows/*.yaml")
 COMPOSE = re.compile(r"(?:docker-)?compose[^/]*\.ya?ml")
 
 
 def coverage_base(root: Path, months: int) -> tuple:
     """``(base, kind)``: ``before`` (the last commit older than ``months``), ``all`` (a younger repository: the
-    empty tree, so the root commit's own files count) or ``empty`` (no commit)."""
+    empty tree, so the root commit's own files count), ``shallow`` (the same for a shallow clone, whose
+    fetched history may be younger than the window) or ``empty`` (no commit)."""
     if not docs_check._git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).strip():
         return docs_check.EMPTY_TREE, "empty"
     old = docs_check._git(root, "rev-list", "-1", f"--before={months} months ago", "HEAD").strip()
-    return (old, "before") if old else (docs_check.EMPTY_TREE, "all")
+    if old:
+        return old, "before"
+    shallow = docs_check._git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+    return docs_check.EMPTY_TREE, "shallow" if shallow else "all"
 
 
 def _log(root: Path, kind: str, base: str, *args: str) -> str:
@@ -80,8 +88,8 @@ def _unnamed(found: dict, text: str) -> list:
 def _env_vars(text: str, shell: bool) -> set:
     names = {next(g for g in m.groups() if g) for m in CODE_ENV.finditer(text)}
     if shell:
-        assigned = {next(g for g in m.groups() if g) for m in SHELL_SET.finditer(text)}
-        names |= set(SHELL_REF.findall(text)) - assigned - SHELL_BUILTINS
+        assigned = {n for m in SHELL_SET.finditer(text) for g in m.groups() if g for n in g.split()}
+        names |= {n for n in SHELL_REF.findall(text) if n.strip("_")} - assigned - SHELL_BUILTINS
     return names
 
 
@@ -108,6 +116,13 @@ def yaml_keys(text: str, parent: str) -> list:
 def _candidates(root: Path, universe: list, refs: list, opts: dict) -> dict:
     ref_text = "\n".join(_read(root, d) for d in refs)
     skip = opts["ignore"] + opts["uncovered_ignore"]
+    cache: dict = {}
+
+    def text_of(path: str) -> str | None:  # a file matching several lists entries is read once
+        if path not in cache:
+            cache[path] = _text(root, path)
+        return cache[path]
+
     env: dict = {}
     jobs: dict = {}
     services: dict = {}
@@ -115,7 +130,7 @@ def _candidates(root: Path, universe: list, refs: list, opts: dict) -> dict:
         workflow, compose = docs_check._matches(path, WORKFLOWS), COMPOSE.fullmatch(os.path.basename(path))
         if path.endswith(".md") or path in refs or (docs_check._matches(path, skip) and not (workflow or compose)):
             continue
-        text = _text(root, path)
+        text = text_of(path)
         if text is None:
             continue
         for name in _env_vars(text, path.endswith((".sh", ".bash"))):
@@ -129,7 +144,7 @@ def _candidates(root: Path, universe: list, refs: list, opts: dict) -> dict:
         files = [p for p in universe if docs_check._matches(p, [entry["files"]])]
         found: dict = {}
         for path in files:
-            text = _text(root, path)
+            text = text_of(path)
             if text is None:
                 continue
             for name in re.findall(entry["pattern"], text, re.M) if "pattern" in entry else [Path(path).stem]:
@@ -212,7 +227,8 @@ def _first(items: list) -> str:
 
 def summary(result: dict, path: str) -> str:
     """A short text view of ``result``; the file at ``path`` holds the rest."""
-    since = {"before": f"since {result['base'][:7]}", "all": "all history", "empty": "no commits"}[result["base_kind"]]
+    since = {"before": f"since {result['base'][:7]}", "all": "all history", "empty": "no commits",
+             "shallow": "shallow clone: all fetched history"}[result["base_kind"]]
     lines = [f"docs coverage, {since} ({result['months']} months): {result['commits']} commits"]
     uncovered = result["uncovered"]
     lines.append(f"uncovered: {len(uncovered)}" + (f"  {_first(uncovered)}" if uncovered else ""))

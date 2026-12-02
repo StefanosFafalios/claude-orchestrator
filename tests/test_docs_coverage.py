@@ -150,3 +150,31 @@ def test_written_from_paths_outside_the_repository_are_ignored(git_repo):  # noq
     commit(git_repo, {"AGENTS.md": "Written from `../x/y.py`, `/etc/passwd`\n", "a/x.py": "1"})
     result = docs_coverage.collect(git_repo, 6, config={})
     assert "skipped" not in result and result["written_from"] == []
+
+
+def test_shell_builtins_and_other_assignments_are_not_env_vars(git_repo):  # noqa: F811
+    commit(git_repo, {"s/run.sh": 'echo "$_ $REPLY $OPTARG $UID $PPID ${PIPESTATUS[0]} ${BASH_REMATCH[1]} $FUNCNAME"\n'
+                                  "read -r FIRST SECOND\ndeclare -a LIST_A\ntypeset T_VAR\nmapfile -t LINES\n"
+                                  'while getopts "a" OPT; do :; done\nprintf -v FORMATTED "%s" x\n'
+                                  'echo "$FIRST $SECOND $LIST_A $T_VAR $LINES $OPT $FORMATTED $REAL_ENV"\n'})
+    assert names(docs_coverage.collect(git_repo, 6, config={}), "env_vars") == {"REAL_ENV"}
+
+
+def test_each_file_is_read_once(git_repo, monkeypatch):  # noqa: F811
+    commit(git_repo, {"agents/a.md": "x", "AGENTS.md": "x\n"})
+    reads = []
+    real = docs_coverage._text
+    monkeypatch.setattr(docs_coverage, "_text", lambda root, rel: reads.append(rel) or real(root, rel))
+    config = {"docs_sync": {"lists": [{"files": "agents/*.md"}, {"files": "agents/*.md"}]}}
+    docs_coverage.collect(git_repo, 6, config=config)
+    assert reads.count("agents/a.md") == 1
+
+
+def test_shallow_clone_says_so(git_repo, tmp_path):  # noqa: F811
+    commit_at(git_repo, {"a/x.py": "1"}, "2020-01-01T00:00:00")
+    commit(git_repo, {"a/y.py": "2"})
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{git_repo}", str(clone)], check=True)
+    result = docs_coverage.collect(clone, 6, config={})
+    assert result["base_kind"] == "shallow"
+    assert "shallow clone" in docs_coverage.summary(result, "x.json")

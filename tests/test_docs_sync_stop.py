@@ -230,3 +230,9 @@ def test_hook_uses_the_configured_coverage_hint(git_repo):  # noqa: F811
     assert NOTICE in hook(git_repo, {"session_id": "s1"})["systemMessage"]
     (git_repo / ".claude" / "orchestrator.config.json").write_text(json.dumps({"docs_sync": {"coverage_hint": 0}}))
     assert hook(git_repo, {"session_id": "s2"}) is None
+
+
+def test_coverage_notice_needs_session_state(git_repo):  # noqa: F811
+    commit(git_repo, {"AGENTS.md": "Nothing here.\n"})
+    write(git_repo, {f"lib/m{i}.py": "x = 1\n" for i in range(12)})
+    assert hook(git_repo, {}) is None  # no session to remember the notice in: it would repeat every stop
