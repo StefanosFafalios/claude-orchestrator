@@ -114,3 +114,35 @@ def test_layout_counts():
     assert docs_baseline.layout(universe) == {
         "dirs": [{"dir": "src", "files": 3}, {"dir": "docs", "files": 1}],
         "extensions": [{"ext": ".py", "files": 3}, {"ext": ".js", "files": 1}, {"ext": ".md", "files": 1}]}
+
+
+def test_vendored_instruction_docs_are_not_docs(git_repo):  # noqa: F811
+    write(git_repo, {"AGENTS.md": "x\n", "vendor/x/AGENTS.md": "y\n", "node_modules/p/CLAUDE.md": "z\n",
+                     ".claude/agents/a.md": "a\n"})
+    universe = ["AGENTS.md", "vendor/x/AGENTS.md", "node_modules/p/CLAUDE.md", ".claude/agents/a.md"]
+    paths = [d["path"] for d in docs_baseline.baseline(git_repo, universe, list(universe), {"ignore": []})["docs"]]
+    assert paths == [".claude/agents/a.md", "AGENTS.md"]
+
+
+def test_generated_agents_pointers_are_not_repeated(git_repo):  # noqa: F811
+    write(git_repo, {"a/AGENTS.md": AGENTS_POINTER.format("../docs/AI_CONTEXT.md"),
+                     "b/AGENTS.md": AGENTS_POINTER.format("../docs/AI_CONTEXT.md")})
+    assert docs_baseline.repeated(git_repo, ["a/AGENTS.md", "b/AGENTS.md"]) == []
+
+
+def test_fenced_only_paragraphs_never_repeat(git_repo):  # noqa: F811
+    fenced = f"```\n{PARA}\n```\n"
+    write(git_repo, {"a.md": fenced, "b.md": f"x\n\n{fenced}"})
+    assert docs_baseline.repeated(git_repo, ["a.md", "b.md"]) == []
+
+
+def test_not_configured_alone_is_no_placeholder(git_repo):  # noqa: F811
+    write(git_repo, {"docs/AI_CONTEXT.md": "# P\n\nReal.\n\n- Test: pytest\n- Typecheck: Not configured\n"})
+    assert docs_baseline.router_state(git_repo)["router_placeholders"] == []
+
+
+def test_claude_md_imports_comments_and_bom_are_pointers(git_repo):  # noqa: F811
+    write(git_repo, {"CLAUDE.md": "﻿@docs/AI_CONTEXT.md\n@docs/extra.md\n<!-- managed -->\n",
+                     "docs/AI_CONTEXT.md": "R\n", "docs/extra.md": "E\n"})
+    state = docs_baseline.router_state(git_repo)
+    assert state["router"] == "docs/AI_CONTEXT.md" and state["inline"] == [] and state["router_conflict"] == []

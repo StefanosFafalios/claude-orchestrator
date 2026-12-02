@@ -143,3 +143,11 @@ def test_setup_offers_the_baseline():
 
 def test_template_routine_names_the_baseline():
     assert "docs-coverage --baseline" in (ROOT / "templates" / "AI_CONTEXT.md.template").read_text()
+
+
+def test_baseline_steps_are_safe_to_copy():
+    mode = COVERAGE.read_text().split("## Baseline mode", 1)[1]
+    assert 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" coverage --baseline' in mode
+    addition = mode.split("appended inside its quotes:", 1)[1].split("\n3.", 1)[0]
+    assert "`" not in addition and '"' not in addition  # it goes inside --brief "..."
+    assert "before the first write" in mode

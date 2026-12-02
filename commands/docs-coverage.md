@@ -70,15 +70,16 @@ For a project without its first instruction docs (`/setup` offers it; a normal r
 router is missing or still holds template placeholders). The first run is lean: the router always, other docs only
 where the evidence gives them material; later normal runs grow the set.
 
-1. **Evidence:** run `docs_check.py" coverage --baseline [--months N]`. Besides the normal lists, the JSON's
+1. **Evidence:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" coverage --baseline [--months N]`. Besides the normal lists, the JSON's
    `baseline` holds: `router` (the root common file, or `null`), `router_conflict`, `inline` (root `CLAUDE.md` or
    `AGENTS.md` holding instructions instead of a pointer), `router_placeholders`, `router_lines`, `docs` (each
    instruction doc with its line count), `packages` (each with `context`: whether it has a nested `AI_CONTEXT.md`),
    `commands`, `layout` and `repeated` (paragraphs found in two or more docs). All of it is candidates, not facts.
-2. **Classify and map:** the scout brief adds: "Also read the `baseline` evidence and the files it names (manifests,
-   the README, entry points you find) and return a structure summary: components (directory, purpose, entry
-   points), conventions visible in config or consistent code (formatter, lint rules, test layout, naming), and the
-   commands you confirmed in their files. Never read `.env*` or other secret files."
+2. **Classify and map:** step 2's scout brief gets this text appended inside its quotes: Also read the baseline
+   evidence and the files it names (manifests, the README, entry points you find) and return a structure summary:
+   components (directory, purpose, entry points), conventions visible in config or consistent code (formatter, lint
+   rules, test layout, naming), and the commands you confirmed in their files. Never read .env files or other
+   secret files.
 3. **Propose, then wait**, in the normal table, router row first:
    - With `inline` files or a `router_conflict`, the router row is "run `/cost-aware-orchestrator:setup` first"
      (setup owns the pointers) and nothing else is proposed for the router.
@@ -95,7 +96,7 @@ where the evidence gives them material; later normal runs grow the set.
      each `repeated` paragraph keeps one home and the other docs link to it; prose lists of enumerable things
      become tables; router guidance not needed on every task moves to a `docs/agents/` doc with a docs-table row.
      A trim never drops a fact: the row names where each moved fact goes.
-4. **Writing guard:** before writing a row, `git status --porcelain -- <files the row changes>` must print
-   nothing; a file changed since the evidence was collected is skipped with a note. Outside git, propose only and
-   write nothing.
+4. **Writing guard:** once, before the first write, run `git status --porcelain -- <every file the approved rows
+   change>`; a row whose files it lists (changed since the evidence was collected) is skipped with a note, and the
+   session's own later edits never skip a row. Outside git, propose only and write nothing.
 5. Building, the done list, verify and the closing table are steps 4 to 8.

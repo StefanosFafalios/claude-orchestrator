@@ -44,11 +44,12 @@ def _inside(root: Path, rel: str) -> bool:
 
 def _pointer(name: str, text: str):
     """``(target or None, whether the file holds anything besides its pointer)``."""
+    text = text.lstrip("\ufeff")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if name == "CLAUDE.md":
-        pointer = next((line for line in lines if line.startswith("@")), None)
-        target = pointer[1:].replace("\\ ", " ") if pointer else None
-        return target, any(line != pointer for line in lines)
+    if name == "CLAUDE.md":  # every @ line is an import; the first is the router, comments are no instructions
+        imports = [line for line in lines if line.startswith("@")]
+        target = imports[0][1:].replace("\\ ", " ") if imports else None
+        return target, any(not line.startswith(("@", "<!--")) for line in lines)
     match = AGENTS_RX.search(text)
     rest = AGENTS_RX.sub("", text).strip() if match else text.strip()
     return (match.group(1) if match else None), bool(rest)
@@ -72,6 +73,9 @@ def router_state(root: Path) -> dict:
     placeholders = []
     for line in text.splitlines():
         placeholders += [p for p in PLACEHOLDERS if p in line and p not in placeholders]
+    unset = sum("Not configured" in line for line in text.splitlines())
+    if placeholders == ["Not configured"] and unset < 3:  # setup writes it for a command the project lacks
+        placeholders = []
     return {"router": router, "router_conflict": found if len(found) > 1 else [], "inline": inline,
             "router_placeholders": placeholders, "router_lines": len(text.splitlines())}
 
@@ -85,7 +89,7 @@ def doc_state(root: Path, docs: list, universe: list) -> list:
 def _paragraphs(text: str) -> set:
     """Normalized prose paragraphs: no code fences, headings, table rows or ``@`` pointers; whitespace collapsed."""
     kept, fenced = [], False
-    for line in text.replace("\r\n", "\n").split("\n"):
+    for line in AGENTS_RX.sub("", text).replace("\r\n", "\n").split("\n"):  # generated pointers repeat by design
         if line.lstrip().startswith("```"):
             fenced = not fenced
             kept.append("")
@@ -116,6 +120,11 @@ def readable(universe: list, opts: dict) -> list:
             return False
         return not any(fnmatch.fnmatchcase(path, g) for g in opts.get("ignore", []))
     return [p for p in universe if keep(p)]
+
+
+def _vendored(path: str) -> bool:
+    """Inside a dependency or build folder: another project's docs, not this one's."""
+    return any(p in SKIP_DIRS or p in (".venv", "venv", "site-packages") for p in path.split("/")[:-1])
 
 
 def _manifest(name: str) -> bool:
@@ -175,5 +184,7 @@ def layout(universe: list) -> dict:
 def baseline(root: Path, universe: list, docs: list, opts: dict) -> dict:
     """The whole baseline evidence for ``coverage --baseline``."""
     files = readable(universe, opts)
-    return dict(router_state(root), docs=doc_state(root, docs, universe), packages=packages(files),
-                commands=commands(root, files), layout=layout(files), repeated=repeated(root, docs))
+    own = [p for p in docs if not _vendored(p)]
+    return dict(router_state(root), docs=doc_state(root, own, [p for p in universe if not _vendored(p)]),
+                packages=packages(files), commands=commands(root, files), layout=layout(files),
+                repeated=repeated(root, own))
