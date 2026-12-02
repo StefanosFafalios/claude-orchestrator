@@ -35,8 +35,9 @@ DEFAULTS = {
                          "*.lock", "package-lock.json"],
     "generic_basenames": ["__init__", "__main__", "index", "main", "utils", "util", "helpers", "common", "types",
                           "constants", "config", "settings", "models", "README", "setup", "conftest", "test"],
+    "coverage_hint": 10, "lists": [],
 }
-LIST_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, list)]
+LIST_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, list) and k != "lists"]  # lists of strings
 DOC_GLOBS = ("AI_CONTEXT.md", "*/AI_CONTEXT.md", "CLAUDE.md", "*/CLAUDE.md", "AGENTS.md", "*/AGENTS.md",
              "docs/agents/*.md", ".claude/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", ".claude/agents/*.md")
 PLUGIN_GLOBS = ("skills/*/SKILL.md", "agents/*.md", "commands/*.md")  # doc-updater's scope for a plugin project
@@ -65,7 +66,31 @@ def settings(config: dict | None) -> dict:
     for key in LIST_KEYS:
         if not isinstance(out[key], list) or not all(isinstance(v, str) for v in out[key]):
             raise ConfigError(f"docs_sync.{key} must be a list of strings")
+    hint = out["coverage_hint"]
+    if isinstance(hint, bool) or not isinstance(hint, int) or hint < 0:
+        raise ConfigError("docs_sync.coverage_hint must be a non-negative integer")
+    if not isinstance(out["lists"], list):
+        raise ConfigError("docs_sync.lists must be a list of objects")
+    for entry in out["lists"]:
+        _check_list_entry(entry)
     return out
+
+
+def _check_list_entry(entry) -> None:
+    """One ``docs_sync.lists`` entry: ``files`` glob, optional one-group ``pattern``, optional ``docs`` list."""
+    shape = 'docs_sync.lists entries must look like {"files": "<glob>", "pattern": "<regex>", "docs": [...]}'
+    if not isinstance(entry, dict) or not isinstance(entry.get("files"), str) or set(entry) - {"files", "pattern", "docs"}:
+        raise ConfigError(shape)
+    docs = entry.get("docs", [])
+    if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
+        raise ConfigError(shape)
+    if "pattern" in entry:
+        try:
+            groups = re.compile(entry["pattern"]).groups if isinstance(entry["pattern"], str) else None
+        except re.error as exc:
+            raise ConfigError(f"docs_sync.lists pattern {entry['pattern']!r} does not compile: {exc}") from exc
+        if groups != 1:
+            raise ConfigError(f"docs_sync.lists pattern {entry['pattern']!r} must have exactly one group")
 
 
 def _run_git(root: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:

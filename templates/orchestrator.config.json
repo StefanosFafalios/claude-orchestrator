@@ -92,7 +92,9 @@
       "setup",
       "conftest",
       "test"
-    ]
+    ],
+    "coverage_hint": 10,
+    "lists": []
   },
   "balance": {
     "mode": "adaptive",
