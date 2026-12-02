@@ -119,6 +119,8 @@ Setup offers to move instructions into one common file and make both AGENTS.md a
 CLAUDE.md point to it. The root defaults to `docs/AI_CONTEXT.md` (override with
 `--common-file PATH`); nested instruction files use a local `AI_CONTEXT.md`. Setup
 asks before applying changes and offers to review merged instructions for duplicates.
+The router's `## Agent files` table maps where the shared rules, skills and agents live and
+which copy to edit; setup offers to add it to a router that lacks one.
 
 Setup can also show live Codex activity in the Claude Code status line, and offers
 OpenRouter (see [OpenRouter](#openrouter)).

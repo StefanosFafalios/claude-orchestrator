@@ -44,6 +44,15 @@ After adding a package or integration, run `/cost-aware-orchestrator:docs-covera
 | `skills/cost-aware-orchestration/references/routing-policy.md` | changing routing behavior | by section |
 | `README.md` | user-visible behavior, config keys or commands change | by heading |
 
+## Agent files
+
+Claude and Codex share one copy of each; edit it where this table says.
+
+| Where | What | Edit |
+|---|---|---|
+| `docs/agents/rules/*.md` | rules for the files their `paths:` globs match; `.claude/rules/` links here | here |
+| `.agents/skills/*/SKILL.md` | this repo's own skills; `.claude/skills/` links here | here |
+
 ## Coding standards
 
 - Python 3.11+ is the target; code stays compatible with 3.8+ because hooks run on

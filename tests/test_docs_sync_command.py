@@ -165,3 +165,12 @@ def test_baseline_text_covers_its_limits():
 def test_setup_applies_upgrade_actions():
     text = (ROOT / "commands" / "setup.md").read_text()
     assert "explicit_only" in text and "rerun on a project set up by an earlier release" in text
+
+
+def test_router_maps_the_shared_agent_files():
+    template = (ROOT / "templates" / "AI_CONTEXT.md.template").read_text()
+    section = template.split("## Agent files", 1)[1].split("\n## ", 1)[0]
+    for where in ("docs/agents/rules/", ".agents/skills/", ".claude/agents/", ".codex/agents/"):
+        assert where in section, where
+    setup = (ROOT / "commands" / "setup.md").read_text()
+    assert "`## Agent files`" in setup

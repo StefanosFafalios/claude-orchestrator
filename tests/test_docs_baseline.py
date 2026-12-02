@@ -178,3 +178,18 @@ def test_baseline_reads_each_doc_once(git_repo, monkeypatch):  # noqa: F811
     docs = ["AGENTS.md", "docs/agents/a.md"]
     docs_baseline.baseline(git_repo, docs, docs, {"ignore": []})
     assert asked.count("docs/agents/a.md") == 1
+
+
+def test_old_agents_pointer_still_names_the_router(git_repo):  # noqa: F811
+    old = "Read and follow `x/C.md`: it holds all project instructions for every agent.\n"
+    write(git_repo, {"AGENTS.md": old, "x/C.md": "R\n", "a/AGENTS.md": old.replace("x/", "../x/"),
+                     "b/AGENTS.md": old.replace("x/", "../x/")})
+    state = docs_baseline.router_state(git_repo)
+    assert state["router"] == "x/C.md" and state["inline"] == []
+
+
+def test_old_crlf_agents_pointer_is_a_pointer(git_repo):  # noqa: F811
+    write(git_repo, {"AGENTS.md": "Read and follow `x/C.md`: it holds all project instructions for every agent.\r\n",
+                     "x/C.md": "R\n"})
+    state = docs_baseline.router_state(git_repo)
+    assert state["router"] == "x/C.md" and state["inline"] == []

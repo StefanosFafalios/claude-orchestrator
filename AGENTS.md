@@ -1,1 +1,1 @@
-Read and follow `docs/AI_CONTEXT.md`: it holds all project instructions for every agent.
+Read and follow `docs/AI_CONTEXT.md` first: it is the entry point to all project instructions for every agent.

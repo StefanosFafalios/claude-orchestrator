@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 import docs_coverage
-from sync_instructions import AGENTS_POINTER
+from sync_instructions import AGENTS_POINTERS
 
 PLACEHOLDERS = ("Describe the project here.", "Not configured", "Describe project conventions here.")
 ROUTER_BUDGET = 150  # lines: past it the router is a split candidate
@@ -26,7 +26,8 @@ PYPROJECT_TOOLS = {"pytest": "pytest", "ruff": "ruff check .", "mypy": "mypy ."}
 TOOL_RX = re.compile(r"^\[tool\.(pytest|ruff|mypy)\b", re.M)
 MAKE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?!=)", re.M)
 RUN_RX = re.compile(r"^(\s*(?:-\s+)?)run:[ \t]*(.*?)\s*$")
-AGENTS_RX = re.compile(re.escape(AGENTS_POINTER).replace(re.escape("{}"), "(.+?)"))
+AGENTS_RX = re.compile("|".join(re.escape(p.rstrip("\n")).replace(re.escape("{}"), "(?P<t{}>.+?)".format(i)) + r"\r?\n?"
+                                 for i, p in enumerate(AGENTS_POINTERS)))
 
 
 def _text(root: Path, rel: str) -> str | None:
@@ -55,7 +56,7 @@ def _pointer(name: str, text: str):
         return target, any(not line.startswith(("@", "<!--")) for line in lines)
     match = AGENTS_RX.search(text)
     rest = AGENTS_RX.sub("", text).strip() if match else text.strip()
-    return (match.group(1) if match else None), bool(rest)
+    return (next(t for t in match.groups() if t) if match else None), bool(rest)
 
 
 def router_state(root: Path) -> dict:

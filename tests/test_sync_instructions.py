@@ -29,7 +29,7 @@ def test_empty_template_and_idempotence(tmp_path):
     run(tmp_path, "--apply")
     assert b"Test: pytest" in (tmp_path / "docs/AI_CONTEXT.md").read_bytes()
     assert (tmp_path / "CLAUDE.md").read_bytes() == b"@docs/AI_CONTEXT.md\n"
-    assert (tmp_path / "AGENTS.md").read_bytes() == b"Read and follow `docs/AI_CONTEXT.md`: it holds all project instructions for every agent.\n"
+    assert (tmp_path / "AGENTS.md").read_bytes() == b"Read and follow `docs/AI_CONTEXT.md` first: it is the entry point to all project instructions for every agent.\n"
     before = snapshot(tmp_path)
     assert run(tmp_path, "--apply")["directories"][0]["classification"] == "both_linked"
     assert snapshot(tmp_path) == before
@@ -295,3 +295,30 @@ def test_template_is_a_router_without_dead_paths(tmp_path):
     assert "{{" not in text and len(text.splitlines()) <= 60
     (tmp_path / "docs/AI_CONTEXT.md").write_text(text + "\nSee `docs/gone.md`.\n")  # the check does run here
     assert [d["path"] for d in docs_check.check(tmp_path)["dead_paths"]] == ["docs/gone.md"]
+
+
+def test_old_agents_pointer_is_rewritten_not_moved(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/AI_CONTEXT.md").write_bytes(b"# Rules\n")
+    (tmp_path / "CLAUDE.md").write_bytes(b"@docs/AI_CONTEXT.md\n")
+    (tmp_path / "AGENTS.md").write_bytes(
+        b"Read and follow `docs/AI_CONTEXT.md`: it holds all project instructions for every agent.\n")
+    entry = run(tmp_path)["directories"][0]
+    assert entry["classification"] == "both_linked" and entry["stale_pointers"] == ["AGENTS.md"]
+    run(tmp_path, "--apply")
+    assert (tmp_path / "AGENTS.md").read_bytes().startswith(b"Read and follow `docs/AI_CONTEXT.md` first:")
+    assert (tmp_path / "docs/AI_CONTEXT.md").read_bytes() == b"# Rules\n"
+    assert "stale_pointers" not in run(tmp_path)["directories"][0]
+
+
+def test_new_router_maps_only_existing_agent_files(tmp_path):
+    run(tmp_path, "--apply")
+    assert b"## Agent files" not in (tmp_path / "docs/AI_CONTEXT.md").read_bytes()
+    other = tmp_path / "other"
+    (other / ".claude/agents").mkdir(parents=True)
+    (other / ".claude/commands").mkdir()
+    run(other, "--apply")
+    text = (other / "docs/AI_CONTEXT.md").read_text()
+    section = text.split("## Agent files", 1)[1].split("\n## ", 1)[0]
+    assert ".agents/skills/" in section and ".claude/agents/" in section and ".codex/agents/" in section
+    assert "docs/agents/rules/*.md |" not in section

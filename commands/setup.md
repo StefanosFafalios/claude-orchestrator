@@ -65,6 +65,12 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
    it with `--apply` and report any failed action.
 
+   When the instruction plan lists `stale_pointers`, apply rewrites those `AGENTS.md` files from an earlier pointer
+   wording; nothing else in them changes. When the router has no `## Agent files` section and the project has rules,
+   skills or agents, offer to add the template's section (in
+   `${CLAUDE_PLUGIN_ROOT}/templates/AI_CONTEXT.md.template`) with only the rows for what exists, so Codex, which does
+   not load `.claude/rules/`, finds the rules and nobody edits a generated file; write it only on yes.
+
    When `/setup` is rerun on a project set up by an earlier release, the same plan holds the upgrade steps.
    `generate` refreshes Codex agents that no longer match their Claude file. `explicit_only` adds the Codex policy
    that runs a skill only when asked to each skill converted from a command before 0.24.2; it is found in git
