@@ -151,3 +151,12 @@ def test_baseline_steps_are_safe_to_copy():
     addition = mode.split("appended inside its quotes:", 1)[1].split("\n3.", 1)[0]
     assert "`" not in addition and '"' not in addition  # it goes inside --brief "..."
     assert "before the first write" in mode
+
+
+def test_baseline_text_covers_its_limits():
+    mode = COVERAGE.read_text().split("## Baseline mode", 1)[1]
+    assert "instead of step 4's rule for a new doc" in mode and "standalone prompt" in mode
+    setup = (ROOT / "commands" / "setup.md").read_text()
+    assert "just created or changed the router" in setup
+    for path in ("README.md", "docs/agents/architecture.md"):
+        assert ".env.example" in (ROOT / path).read_text(), path

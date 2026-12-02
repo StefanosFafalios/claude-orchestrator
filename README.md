@@ -283,7 +283,8 @@ you approve. A `lists` entry (`{"files": "<glob>", "pattern": "<regex with one g
 names a list the docs must keep complete. For a project without its first instruction docs,
 `/cost-aware-orchestrator:docs-coverage --baseline` (offered by `/setup`) scouts the project and proposes a lean
 set: the router always, other docs only where the project gives them material, plus enhance and trim rows for docs
-that exist; it writes only what you approve. After pulling or merging
+that exist; it writes only what you approve. The evidence never reads `.env*` files, so env var names that appear
+only in a `.env.example` are not candidates. After pulling or merging
 other people's commits, run `/cost-aware-orchestrator:docs-sync --since ORIG_HEAD`. Every docs pass
 (`/smart-task`, the session's last step, `/docs-sync`) starts from this report; `doc-updater` lists the
 docs it verified unchanged and the README-type docs it leaves to you (`user_docs`).

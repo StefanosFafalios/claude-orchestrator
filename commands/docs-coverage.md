@@ -86,14 +86,15 @@ where the evidence gives them material; later normal runs grow the set.
    - **Create** the router when `router` is `null` (never over an existing file); **fill** it when
      `router_placeholders` remain: purpose from the README or a manifest description, commands from `commands`,
      the docs table, conventions.
-   - **Create** other docs only with evidence: `docs/agents/architecture.md` when the scout found
+   - **Create** other docs only with evidence (these rules apply instead of step 4's rule for a new doc): `docs/agents/architecture.md` when the scout found
      two or more components; a recipe per kind of change with 3 or more commits; a rule in `docs/agents/rules/` per convention
      enforced by tooling or already written in a doc; a nested `AI_CONTEXT.md` per package without one, holding
      only what differs from the root.
    - **Enhance** a doc that exists with evidence-backed content only: a confirmed command the router does not
      name, a component `architecture.md` does not cover, a package the docs table does not route to.
    - **Trim:** a router over 150 lines is split as `/setup` step 5 splits it (only the router has that budget);
-     each `repeated` paragraph keeps one home and the other docs link to it; prose lists of enumerable things
+     each `repeated` paragraph keeps one home and the other docs link to it, except text every agent or skill file
+     must carry because each is a standalone prompt that cannot follow a link (reject those rows with that reason); prose lists of enumerable things
      become tables; router guidance not needed on every task moves to a `docs/agents/` doc with a docs-table row.
      A trim never drops a fact: the row names where each moved fact goes.
 4. **Writing guard:** once, before the first write, run `git status --porcelain -- <every file the approved rows

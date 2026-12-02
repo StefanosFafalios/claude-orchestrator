@@ -21,11 +21,11 @@ MIN_REPEAT = 80  # characters: shorter repeated paragraphs are boilerplate, not 
 SHOWN = 120  # characters of a repeated paragraph kept in the evidence
 MANIFESTS = ("package.json", "pyproject.toml", "setup.py", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
              "build.gradle.kts", "Gemfile", "composer.json", "mix.exs")
-SKIP_DIRS = ("node_modules", "vendor", "dist", "build")
+SKIP_DIRS = ("node_modules", "vendor", "dist", "build", "target", "venv", "site-packages", "__pycache__")
 PYPROJECT_TOOLS = {"pytest": "pytest", "ruff": "ruff check .", "mypy": "mypy ."}
 TOOL_RX = re.compile(r"^\[tool\.(pytest|ruff|mypy)\b", re.M)
 MAKE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?!=)", re.M)
-RUN_RX = re.compile(r"^\s*(?:-\s+)?run:[ \t]*([^|>\s].*?)\s*$", re.M)
+RUN_RX = re.compile(r"^(\s*(?:-\s+)?)run:[ \t]*(.*?)\s*$")
 AGENTS_RX = re.compile(re.escape(AGENTS_POINTER).replace(re.escape("{}"), "(.+?)"))
 
 
@@ -34,6 +34,9 @@ def _text(root: Path, rel: str) -> str | None:
 
 
 def _inside(root: Path, rel: str) -> bool:
+    """A file inside the project that is not a ``.env*`` file (secrets are never read)."""
+    if Path(rel).name.startswith(".env"):
+        return False
     try:
         path = (root / rel).resolve()
         path.relative_to(root.resolve())
@@ -80,17 +83,18 @@ def router_state(root: Path) -> dict:
             "router_placeholders": placeholders, "router_lines": len(text.splitlines())}
 
 
-def doc_state(root: Path, docs: list, universe: list) -> list:
+def doc_state(root: Path, docs: list, universe: list, read=None) -> list:
     """Every instruction doc with its line count: ``docs`` plus each ``CLAUDE.md`` and ``AGENTS.md``."""
     paths = set(docs) | {p for p in universe if p.rsplit("/", 1)[-1] in ("CLAUDE.md", "AGENTS.md")}
-    return [{"path": p, "lines": len((_text(root, p) or "").splitlines())} for p in sorted(paths)]
+    read = read or (lambda rel: _text(root, rel))
+    return [{"path": p, "lines": len((read(p) or "").splitlines())} for p in sorted(paths)]
 
 
 def _paragraphs(text: str) -> set:
     """Normalized prose paragraphs: no code fences, headings, table rows or ``@`` pointers; whitespace collapsed."""
     kept, fenced = [], False
     for line in AGENTS_RX.sub("", text).replace("\r\n", "\n").split("\n"):  # generated pointers repeat by design
-        if line.lstrip().startswith("```"):
+        if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
             kept.append("")
             continue
@@ -100,11 +104,11 @@ def _paragraphs(text: str) -> set:
     return {p for p in found if len(p) >= MIN_REPEAT}
 
 
-def repeated(root: Path, docs: list) -> list:
+def repeated(root: Path, docs: list, read=None) -> list:
     """Paragraphs that appear in two or more of ``docs``."""
     seen: dict = {}
     for doc in docs:
-        for paragraph in _paragraphs(_text(root, doc) or ""):
+        for paragraph in _paragraphs((read or (lambda rel: _text(root, rel)))(doc) or ""):
             seen.setdefault(paragraph, []).append(doc)
     return sorted(({"text": p[:SHOWN], "docs": sorted(set(d))} for p, d in seen.items() if len(set(d)) > 1),
                   key=lambda e: e["text"])
@@ -144,7 +148,7 @@ def packages(universe: list) -> list:
 def _scripts(text: str) -> dict:
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # deep nesting overflows the parser
         return {}
     scripts = data.get("scripts") if isinstance(data, dict) else None
     return {k: v for k, v in scripts.items() if isinstance(v, str)} if isinstance(scripts, dict) else {}
@@ -169,7 +173,26 @@ def commands(root: Path, universe: list) -> list:
             found += [{"source": path, "name": t, "command": PYPROJECT_TOOLS[t]}
                       for t in dict.fromkeys(TOOL_RX.findall(text))]
         else:
-            found += [{"source": path, "name": "run", "command": c} for c in RUN_RX.findall(text)]
+            found += [{"source": path, "name": "run", "command": c} for c in _runs(text)]
+    return found
+
+
+def _runs(text: str) -> list:
+    """The commands of a workflow's ``run:`` steps; a ``|`` or ``>`` block gives one per line."""
+    found, lines = [], text.splitlines()
+    for i, line in enumerate(lines):
+        match = RUN_RX.match(line)
+        if not match:
+            continue
+        value = match.group(2)
+        if value[:1] not in ("|", ">"):
+            found += [value] if value else []
+            continue
+        column = len(match.group(1))
+        for item in lines[i + 1:]:
+            if item.strip() and len(item) - len(item.lstrip()) <= column:
+                break
+            found += [item.strip()] if item.strip() else []
     return found
 
 
@@ -184,7 +207,12 @@ def layout(universe: list) -> dict:
 def baseline(root: Path, universe: list, docs: list, opts: dict) -> dict:
     """The whole baseline evidence for ``coverage --baseline``."""
     files = readable(universe, opts)
-    own = [p for p in docs if not _vendored(p)]
-    return dict(router_state(root), docs=doc_state(root, own, [p for p in universe if not _vendored(p)]),
+    own, texts = [p for p in docs if not _vendored(p)], {}
+
+    def read(rel: str):  # doc_state and repeated share one read per doc
+        if rel not in texts:
+            texts[rel] = _text(root, rel)
+        return texts[rel]
+    return dict(router_state(root), docs=doc_state(root, own, [p for p in universe if not _vendored(p)], read),
                 packages=packages(files), commands=commands(root, files), layout=layout(files),
-                repeated=repeated(root, own))
+                repeated=repeated(root, own, read))

@@ -80,8 +80,8 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    When the router is missing, still holds the template's placeholders ("Describe the project here.", "Not
    configured"), or the project has no instruction doc besides the router and its pointers, offer
    `/cost-aware-orchestrator:docs-coverage --baseline` to scout the project and propose its first docs. Offer it
-   only when `git status --porcelain -- <router> docs/agents .claude/rules` prints nothing; otherwise ask the user
-   to commit and run it later.
+   only when `git status --porcelain -- <router> docs/agents .claude/rules` prints nothing; otherwise (as when
+   setup just created or changed the router) ask the user to commit and then run it.
 
 6. **OpenRouter** (optional engine): ask whether to enable it; skip on no. Never ask for or
    print the API key, and never store it in the project; only check that the variable is set.

@@ -146,3 +146,35 @@ def test_claude_md_imports_comments_and_bom_are_pointers(git_repo):  # noqa: F81
                      "docs/AI_CONTEXT.md": "R\n", "docs/extra.md": "E\n"})
     state = docs_baseline.router_state(git_repo)
     assert state["router"] == "docs/AI_CONTEXT.md" and state["inline"] == [] and state["router_conflict"] == []
+
+
+def test_deeply_nested_package_json_is_skipped(git_repo):  # noqa: F811
+    write(git_repo, {"package.json": "[" * 100000 + "]" * 100000})
+    assert docs_baseline.commands(git_repo, ["package.json"]) == []
+
+
+def test_tilde_fences_multiline_runs_and_more_build_dirs(git_repo):  # noqa: F811
+    write(git_repo, {"a.md": f"~~~\n{PARA}\n~~~\n", "b.md": f"~~~\n{PARA}\n~~~\n",
+                     ".github/workflows/ci.yml": "steps:\n  - run: |\n      make lint\n      make test\n  - run: echo ok\n"})
+    assert docs_baseline.repeated(git_repo, ["a.md", "b.md"]) == []
+    found = [c["command"] for c in docs_baseline.commands(git_repo, [".github/workflows/ci.yml"])]
+    assert found == ["make lint", "make test", "echo ok"]
+    assert docs_baseline.readable(["venv/x.py", "target/a.rs", "lib/site-packages/m.py", "src/a.py"], {}) == ["src/a.py"]
+
+
+def test_env_router_target_is_never_read(git_repo, monkeypatch):  # noqa: F811
+    write(git_repo, {"CLAUDE.md": "@.env\n", ".env": "SECRET=1\n"})
+    asked = []
+    real = docs_baseline._text
+    monkeypatch.setattr(docs_baseline, "_text", lambda root, rel: asked.append(rel) or real(root, rel))
+    assert docs_baseline.router_state(git_repo)["router"] is None and ".env" not in asked
+
+
+def test_baseline_reads_each_doc_once(git_repo, monkeypatch):  # noqa: F811
+    write(git_repo, {"AGENTS.md": f"{PARA}\n", "docs/agents/a.md": f"{PARA}\n"})
+    asked = []
+    real = docs_baseline._text
+    monkeypatch.setattr(docs_baseline, "_text", lambda root, rel: asked.append(rel) or real(root, rel))
+    docs = ["AGENTS.md", "docs/agents/a.md"]
+    docs_baseline.baseline(git_repo, docs, docs, {"ignore": []})
+    assert asked.count("docs/agents/a.md") == 1

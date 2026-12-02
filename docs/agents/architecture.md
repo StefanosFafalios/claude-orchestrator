@@ -71,7 +71,8 @@ directory, commit subjects, list candidates (env vars, CI jobs, compose services
 files beside `Written from` sources, plus the router check (`router`) behind the summary's baseline suggestion.
 `--baseline` adds `scripts/docs_baseline.py`'s project map under `baseline`: the router and its placeholders,
 instruction docs with line counts, packages and their nested contexts, command candidates, layout and paragraphs
-repeated across docs; `.env*`, vendored, hidden and ignored files are never read.
+repeated across docs. No evidence reads `.env*` files (so a name only in `.env.example` is no env var
+candidate), and the baseline skips vendored, hidden and ignored files.
 `/cost-aware-orchestrator:docs-coverage` turns it into a gap table (create, enhance and trim rows in baseline
 mode). The
 `Stop` hook adds one notice per session when the working tree's uncovered files pass `docs_sync.coverage_hint`.
