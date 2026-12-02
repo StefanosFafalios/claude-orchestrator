@@ -81,7 +81,9 @@ def decide(result: dict, state: dict, mode: str, coverage_hint: int = 10) -> tup
     state["seen_docs"] += sorted({d["doc"] for d in new})
     if new and mode == "block":
         return _out(DOCS_MESSAGE + "\n" + _lines([f"  {d['doc']}  <-  {d['why']} {d['path']}" for d in new]), notes), state
-    mirrors = [m for m in result.get("stale_mirrors", []) if m["target"] not in state["mirrors_seen"]]
+    stale = result.get("stale_mirrors", [])
+    state["mirrors_seen"] = [t for t in state["mirrors_seen"] if t in {m["target"] for m in stale}]  # fixed: forgotten
+    mirrors = [m for m in stale if m["target"] not in state["mirrors_seen"]]
     state["mirrors_seen"] += sorted({m["target"] for m in mirrors})
     if mirrors and mode == "block":
         reason = MIRROR_MESSAGE.replace(" This list", "\n" + _lines([f"  {m['target']}  <-  {m['source']}" for m in mirrors])
@@ -133,7 +135,7 @@ def main() -> int:
             return 0
         session = str(payload.get("session_id") or "")
         directory = root / ".claude" / "orchestrator" / "docs-sync"
-        state: dict = {}
+        state: dict = {"dead_noticed": True, "coverage_noticed": True}  # no state: a one-time notice would repeat
         if SAFE_SESSION.fullmatch(session):
             try:
                 state = json.loads((directory / f"{session}.json").read_text(encoding="utf-8"))
@@ -141,8 +143,7 @@ def main() -> int:
                 state = {}
         else:
             mode = "report"  # no state to count blocks with: never block
-        hint = opts["coverage_hint"] if SAFE_SESSION.fullmatch(session) else 0  # no state: it would repeat
-        out, new_state = decide(result, state, mode, hint)
+        out, new_state = decide(result, state, mode, opts["coverage_hint"])
         if SAFE_SESSION.fullmatch(session) and new_state != _normal(state):
             _save(directory, session, new_state)
     except Exception as exc:  # noqa: BLE001 - a hook must never fail the stop

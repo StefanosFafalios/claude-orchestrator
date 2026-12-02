@@ -236,3 +236,17 @@ def test_coverage_notice_needs_session_state(git_repo):  # noqa: F811
     commit(git_repo, {"AGENTS.md": "Nothing here.\n"})
     write(git_repo, {f"lib/m{i}.py": "x = 1\n" for i in range(12)})
     assert hook(git_repo, {}) is None  # no session to remember the notice in: it would repeat every stop
+
+
+def test_fixed_mirror_blocks_again_when_it_drifts_again():
+    res = dict(result(), stale_mirrors=[{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}])
+    _, state = docs_sync_stop.decide(res, FRESH, "block")
+    _, state = docs_sync_stop.decide(result(), state, "block")
+    assert state["mirrors_seen"] == []
+    assert docs_sync_stop.decide(res, state, "block")[0]["decision"] == "block"
+
+
+def test_older_dead_paths_notice_needs_a_session(git_repo):  # noqa: F811
+    commit(git_repo, {"AGENTS.md": "See `scripts/gone.py`.\n"})
+    assert "older dead path" in (hook(git_repo, {"session_id": "s1"}) or {}).get("systemMessage", "")
+    assert hook(git_repo, {}) is None

@@ -24,7 +24,10 @@ AGENTS, CODEX_AGENTS = ".claude/agents", ".codex/agents"
 HEADER = "# Generated from {} by agent_files.py; edit that file."
 HEADER_RE = re.compile(r"# Generated from (\S+) by agent_files\.py; edit that file\.")
 EFFORTS = ("low", "medium", "high")
-CLAUDE_ONLY = re.compile(r"\$ARGUMENTS|\$[1-9]\b|^!`|(?:^|\s)@[\w./-]+", re.M)
+CLAUDE_ONLY = re.compile(r"\$ARGUMENTS|\$[1-9](?!\w|[.,]\d)|^!`|(?:^|\s)@[\w./-]+", re.M)  # not prices: $1.19
+WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+READ_ONLY = "\n\nRead-only: do not create, edit or delete files."
+EXPLICIT_ONLY = "policy:\n  allow_implicit_invocation: false\n"  # Codex runs the skill only when asked by name
 
 
 def _front(text: str):
@@ -37,12 +40,46 @@ def _front(text: str):
     return None, text
 
 
-def _field(front, key: str) -> str | None:
-    for line in front or []:
+def _block(front, key: str):
+    """``(value, indented lines that follow it)`` for a top-level key, ``(None, [])`` when absent."""
+    front = front or []
+    for i, line in enumerate(front):
         if line.startswith(key + ":"):
-            value = line[len(key) + 1:].strip()
-            return value[1:-1] if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"" else value
-    return None
+            rest = []
+            for item in front[i + 1:]:
+                if item[:1] not in (" ", "\t") and item.strip() and not item.startswith("- "):
+                    break  # the next key; a zero-indented "- item" still belongs to this one
+                rest.append(item.rstrip())
+            return line[len(key) + 1:].strip(), rest
+    return None, []
+
+
+def _field(front, key: str) -> str | None:
+    value, rest = _block(front, key)
+    if value and value[0] in "|>":  # a block scalar: literal keeps line breaks, folded joins with spaces
+        first = next((r for r in rest if r.strip()), "")
+        lines = [r[len(first) - len(first.lstrip()):] for r in rest]  # dedent by the first line's indent
+        if value[0] == "|":
+            return "\n".join(lines).strip("\n")
+        return "\n".join(" ".join(p.split("\n")) for p in "\n".join(lines).strip("\n").split("\n\n"))
+    if value and len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value
+
+
+def _tools(front) -> set | None:
+    """The agent's ``tools:`` names, ``None`` when it has no limit."""
+    value, rest = _block(front, "tools")
+    if value is None:
+        return None
+    items = value.strip("[]").split(",") if value else [r.strip()[2:] for r in rest if r.strip().startswith("- ")]
+    names = {t.strip().strip("'\"").split("(")[0].strip() for t in items} - {""}  # Bash(git log:*) is Bash
+    return names if names or value == "[]" else None  # tools: [] means no tools at all
+
+
+def _toml(value: str) -> str:
+    """A TOML basic string: JSON's escapes are valid TOML, and TOML also forbids a raw DEL."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def as_skill(name: str, text: str) -> str:
@@ -57,18 +94,21 @@ def codex_agent(source_rel: str, text: str) -> str | None:
     """The Codex agent TOML for a Claude agent file; ``None`` when it has no ``description``.
 
     The Claude model is left out (Claude model names mean nothing to Codex, so the agent inherits Codex's model).
-    JSON strings are valid TOML basic strings.
+    A ``tools:`` limit without an editing tool becomes a read-only instruction: a Codex agent cannot set its own
+    sandbox, and its shell stays on because Codex reads files through it.
     """
     front, body = _front(text)
     description = _field(front, "description")
     if not description:
         return None
-    effort = _field(front, "effort")
-    lines = [HEADER.format(source_rel), f"name = {json.dumps(_field(front, 'name') or Path(source_rel).stem, ensure_ascii=False)}",
-             f"description = {json.dumps(description, ensure_ascii=False)}"]
+    effort, tools = _field(front, "effort"), _tools(front)
+    if tools is not None and not tools & WRITE_TOOLS:
+        body = body.rstrip("\n") + READ_ONLY + "\n"
+    lines = [HEADER.format(source_rel), f"name = {_toml(_field(front, 'name') or Path(source_rel).stem)}",
+             f"description = {_toml(description)}"]
     if effort in EFFORTS:
-        lines.append(f"model_reasoning_effort = {json.dumps(effort)}")
-    lines.append(f"developer_instructions = {json.dumps(body, ensure_ascii=False)}")
+        lines.append(f"model_reasoning_effort = {_toml(effort)}")
+    lines.append(f"developer_instructions = {_toml(body)}")
     return "\n".join(lines) + "\n"
 
 
@@ -81,29 +121,48 @@ def _generated_source(path: Path) -> str | None:
     return match.group(1) if match else None
 
 
-def _agent_files(root: Path):
-    """``(source rel, target rel, wanted TOML or None)`` per Claude agent, and the generated TOMLs by target."""
-    sources = sorted((root / AGENTS).glob("*.md")) if (root / AGENTS).is_dir() else []
-    pairs = []
-    for path in sources:
-        rel, text = path.relative_to(root).as_posix(), _read(path)
-        pairs.append((rel, f"{CODEX_AGENTS}/{path.stem}.toml", text if text is None else codex_agent(rel, text)))
+def _generated(root: Path) -> dict:
+    """The generated TOMLs: target rel -> the source its header names."""
     generated = {}
     for path in sorted((root / CODEX_AGENTS).glob("*.toml")) if (root / CODEX_AGENTS).is_dir() else []:
         source = _generated_source(path)
         if source:
             generated[path.relative_to(root).as_posix()] = source
-    return pairs, generated
+    return generated
+
+
+def _newer(target: Path, source: Path) -> bool:
+    """True when ``target`` was written after ``source`` last changed, so it cannot have drifted from it."""
+    try:
+        return target.stat().st_mtime_ns > source.stat().st_mtime_ns
+    except OSError:
+        return False
+
+
+def _pairs(root: Path, skip=None) -> list:
+    """``(source rel, target rel, wanted TOML or None)`` per Claude agent, leaving out pairs ``skip(source, target)``
+    accepts so their files are never read."""
+    sources = sorted((root / AGENTS).glob("*.md")) if (root / AGENTS).is_dir() else []
+    pairs = []
+    for path in sources:
+        rel, target = path.relative_to(root).as_posix(), f"{CODEX_AGENTS}/{path.stem}.toml"
+        if skip and skip(rel, target):
+            continue
+        text = _read(path)
+        pairs.append((rel, target, text if text is None else codex_agent(rel, text)))
+    return pairs
 
 
 def _agent_plan(root: Path) -> list:
-    pairs, generated = _agent_files(root)
+    pairs, generated = _pairs(root), _generated(root)
     actions = []
     for source, target, wanted in pairs:
         path = root / target
         if wanted is None:
             reason = "unreadable" if _read(root / source) is None else "no description"
             actions.append(_act("agent", "warn", source, target, f"{reason}; no Codex agent is generated"))
+            if target in generated and reason == "no description":  # never leave an agent the source no longer defines
+                actions.append(_act("agent", "remove", target, target))
         elif path.exists() and target not in generated:
             actions.append(_act("agent", "conflict", target, target, "a hand-written Codex agent"))
         elif not path.exists() or _read(path) != wanted:
@@ -116,12 +175,13 @@ def _agent_plan(root: Path) -> list:
 
 def stale_mirrors(root: Path) -> list:
     """Generated Codex agents that differ from what ``--apply`` would write now, once any has been generated."""
-    pairs, generated = _agent_files(root)
-    if not generated:
+    generated = _generated(root)
+    if not generated:  # checked first: the Stop hook calls this on every stop
         return []
-    stale = [{"source": s, "target": t} for s, t, wanted in pairs if wanted is not None
-             and (t in generated or not (root / t).exists())
-             and (not (root / t).exists() or _read(root / t) != wanted)]
+    stale = [{"source": s, "target": t} for s, t, wanted in _pairs(root, skip=lambda s, t: _newer(root / t, root / s))
+             if (t in generated or not (root / t).exists())
+             and (wanted is None and t in generated and _read(root / s) is not None
+                  or wanted is not None and (not (root / t).exists() or _read(root / t) != wanted))]
     stale += [{"source": s, "target": t} for t, s in generated.items() if not (root / s).is_file()]
     return sorted(stale, key=lambda e: e["target"])
 
@@ -184,7 +244,8 @@ def _names(root: Path, *dirs: str, suffix: str = "") -> list:
     found = set()
     for d in dirs:
         if (root / d).is_dir():
-            found |= {p.name for p in (root / d).iterdir() if p.name.endswith(suffix) and not p.name.endswith(".tmp")}
+            found |= {p.name for p in (root / d).iterdir() if p.name.endswith(suffix)
+                      and not p.name.endswith(".tmp") and not p.name.startswith(".")}  # .DS_Store, editor files
     return sorted(found)
 
 
@@ -216,6 +277,8 @@ def plan(root: Path, kinds=None) -> list:
 
 
 def _plan(root: Path, kinds: set) -> list:
+    if not kinds & {"rule", "skill", "command"}:
+        return _agent_plan(root) if "agent" in kinds else []
     actions = []
     for name in _names(root, CLAUDE_RULES):
         path = root / CLAUDE_RULES / name
@@ -286,6 +349,9 @@ def _do(root: Path, act: dict) -> None:
     elif act["action"] == "convert":
         name = source.stem
         _write(target, as_skill(name, source.read_text(encoding="utf-8")))
+        policy = target.parent / "agents" / "openai.yaml"
+        if not os.path.lexists(policy):  # a hand-written policy is the owner's choice
+            _write(policy, EXPLICIT_ONLY)
         link = root / CLAUDE_SKILLS / name
         if not os.path.lexists(link):
             link.parent.mkdir(parents=True, exist_ok=True)

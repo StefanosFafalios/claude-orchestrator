@@ -382,7 +382,7 @@ def step(args: argparse.Namespace) -> dict:
             prompt_file = prompt_file or _write(log_dir / "prompt.md", _docs_prompt(brief))
         else:
             prompt_file = prompt_file or _write(log_dir / "prompt.md",
-                                                brief + _rules_tail(root, args.relevant_file or []))
+                                                brief + _rules_tail(root, (args.relevant_file or []) + write_handoff.changed_names(root)))
         code, answer = run_wrapper(engine, routed, prompt_file, "workspace-write" if args.role in WRITES else "read-only",
                                    log_dir, env, argv)
         result["files_changed"] = changed_files(before, snapshot(root))

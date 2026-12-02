@@ -21,18 +21,12 @@ absolute path as `Plugin scripts:`.
 
 Workflow:
 
-1. Read `.claude/orchestrator.config.json` if present. If it is missing, ask once per
-   session: "Create .claude/orchestrator.config.json with default orchestration settings?"
-   Only on yes, copy `${CLAUDE_PLUGIN_ROOT}/templates/orchestrator.config.json` there,
-   leave test/lint/typecheck empty until detected or configured, and touch nothing
-   outside `.claude/`. On no, continue with plugin defaults.
-2. Classify using the full conversation and the hook rubric; the hook supplies per-tier
-   routes and a keyword safety floor. Never choose below the floor. When the hook says to,
-   save the prompt to a file with the Write tool and run `decide_route.py --prompt-file <file>`
-   first (never quote prompt text into a shell): its route is a floor you may raise from the
-   conversation, never lower; approvals keep the approved tier; on exit 3 classify yourself.
-   If it prints `"ask": true` (confidence below `decider.min_confidence`, default 0.9), ask
-   the user to pick its `route` or `alternative`; when you cannot ask, take the higher.
+1. Read `.claude/orchestrator.config.json` if present. When the injected context says there is none, ask as it
+   says; only on yes copy the template, leave test/lint/typecheck empty until detected or configured, and
+   touch nothing outside `.claude/`. On no, continue with plugin defaults.
+2. Classify as the injected context says: its rubric, its keyword floor and, when shown, its `decide_route.py`
+   line (the prompt goes through a file, never quoted into a shell). Never go below a floor; raise it from the
+   conversation; an approval keeps the approved tier.
    When the hook shows type rows, state `route=<tier>/<type>` for a clear type and pass
    `--task-type <type>` on routing calls; an unknown type uses the tier row and the reviewer
    capability and different-model rules still apply.

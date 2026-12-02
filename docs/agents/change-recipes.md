@@ -96,7 +96,7 @@ Read: `docs/agents/architecture.md` (Engine state and routing), `README.md` (Per
 Read: `docs/AI_CONTEXT.md` (Verification, Commits and pull requests)
 
 1. `.claude-plugin/plugin.json`: bump `version` for any user-visible change.
-2. `python3 scripts/docs_check.py report --since $(git merge-base HEAD origin/main)`: every doc the branch made
+2. `python3 scripts/docs_check.py report --since $(git merge-base HEAD origin/HEAD)`: every doc the branch made
    stale.
 3. Coverage: run `/cost-aware-orchestrator:docs-coverage` and handle the gaps it proposes.
 4. Lint: `ruff check .` and `shellcheck scripts/*.sh`.

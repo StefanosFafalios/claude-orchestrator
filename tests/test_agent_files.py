@@ -227,3 +227,109 @@ def test_linked_parent_folder_is_a_conflict(tmp_path):
     assert ("conflict", ".claude/rules") in [(a["action"], a["source"]) for a in plan]
     agent_files.apply(root, plan)
     assert list(shared.iterdir()) == []
+
+
+def test_block_scalar_descriptions():
+    folded = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: >-\n  one\n  two\neffort: low\n---\nb\n")
+    literal = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: |\n  one\n  two\n---\nb\n")
+    assert _toml(folded)["description"] == "one two" and _toml(folded)["model_reasoning_effort"] == "low"
+    assert _toml(literal)["description"] == "one\ntwo"
+    assert agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: |\n---\nb\n") is None
+
+
+def test_tools_limits_carry_over():
+    def agent(tools):
+        return _toml(agent_files.codex_agent(".claude/agents/q.md", f"---\nname: q\ndescription: d\n{tools}---\nBody.\n"))
+    for read_only in ("tools: Read, Grep, Glob\n", "tools:\n  - Read\n  - Bash\n", "tools:\n- Read\n- Grep\n",
+                      "tools: [Read, \"Bash(git log:*)\"]\n"):
+        out = agent(read_only)
+        assert "features" not in out, read_only  # Codex reads files through its shell: never turn it off
+        assert out["developer_instructions"].startswith("Body.\n") and "Read-only" in out["developer_instructions"], read_only
+    for full in (agent(""), agent("tools: Read, Edit, Bash\n"), agent("tools: Read, Write(src/**)\n")):
+        assert full["developer_instructions"] == "Body.\n"
+
+
+def test_stale_mirrors_skips_targets_newer_than_their_source(tmp_path, monkeypatch):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _apply(tmp_path)
+    source, target = tmp_path / ".claude/agents/r.md", tmp_path / ".codex/agents/r.toml"
+    os.utime(source, ns=(1, 1))
+    calls = []
+    real = agent_files.codex_agent
+    monkeypatch.setattr(agent_files, "codex_agent", lambda *a: calls.append(a) or real(*a))
+    assert agent_files.stale_mirrors(tmp_path) == [] and calls == []
+    source.write_text(AGENT.replace("Be terse.", "Be brief."))
+    os.utime(target, ns=(1, 1))
+    assert len(agent_files.stale_mirrors(tmp_path)) == 1 and len(calls) == 1
+
+
+def test_converted_command_is_explicit_only(tmp_path):
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun it\n")
+    _apply(tmp_path)
+    policy = (tmp_path / ".agents/skills/c/agents/openai.yaml").read_text()
+    assert "policy:\n  allow_implicit_invocation: false\n" in policy
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_lost_description_removes_generated_toml(tmp_path):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _apply(tmp_path)
+    _write(tmp_path, ".claude/agents/r.md", "---\nname: r\n---\nBe terse.\n")
+    assert ("agent", "remove", ".codex/agents/r.toml") in _actions(tmp_path)
+    assert agent_files.stale_mirrors(tmp_path) == [{"source": ".claude/agents/r.md", "target": ".codex/agents/r.toml"}]
+    _apply(tmp_path)
+    assert not (tmp_path / ".codex/agents/r.toml").exists()
+
+
+def test_del_is_escaped_in_toml():
+    text = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: a\x7fb\n---\nc\x7fd\n")
+    assert "\x7f" not in text
+    assert _toml(text)["description"] == "a\x7fb" and _toml(text)["developer_instructions"] == "c\x7fd\n"
+
+
+def test_stale_mirrors_reads_no_source_before_anything_is_generated(tmp_path, monkeypatch):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    monkeypatch.setattr(agent_files, "codex_agent", lambda *a: (_ for _ in ()).throw(AssertionError("read")))
+    assert agent_files.stale_mirrors(tmp_path) == []
+
+
+def test_agent_kind_plans_only_agents(tmp_path, monkeypatch):
+    _write(tmp_path, ".claude/agents/r.md", AGENT)
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: c\n---\nc\n")
+    monkeypatch.setattr(agent_files, "_linked", lambda *a: (_ for _ in ()).throw(AssertionError("planned")))
+    monkeypatch.setattr(agent_files, "_read", lambda p: AGENT if p.suffix == ".md" and "agents" in p.parts else
+                        (_ for _ in ()).throw(AssertionError(f"read {p}")))
+    assert [a["action"] for a in agent_files.plan(tmp_path, kinds={"agent"})] == ["generate"]
+
+
+def test_hidden_files_are_not_conflicts(tmp_path):
+    for rel in (".claude/rules/.DS_Store", ".claude/skills/.DS_Store", ".agents/skills/.DS_Store",
+                "docs/agents/rules/.DS_Store", ".claude/rules/a.md.tmp", ".codex/agents/r.toml.tmp"):
+        _write(tmp_path, rel, "x")
+    assert agent_files.plan(tmp_path) == []
+
+
+def test_prices_are_not_claude_only_syntax(tmp_path):
+    _write(tmp_path, ".claude/commands/c.md", "---\ndescription: c\n---\nCosts $1.19 or $2,000; pass $1.\n")
+    warns = [a["reason"] for a in agent_files.plan(tmp_path) if a["action"] == "warn"]
+    assert warns == ["uses Claude-only syntax ($1); check it under Codex"]
+
+
+def test_block_scalars_keep_indentation_and_paragraphs():
+    def desc(block):
+        return _toml(agent_files.codex_agent(".claude/agents/q.md", f"---\nname: q\ndescription: {block}\nmodel: x\n---\nb\n"))["description"]
+    assert desc("|\n  a\n    b\n\n  c") == "a\n  b\n\nc"
+    assert desc(">-\n  a\n  b\n\n  c") == "a b\nc"
+
+
+def test_empty_tools_list_is_read_only():
+    out = agent_files.codex_agent(".claude/agents/q.md", "---\nname: q\ndescription: d\ntools: []\n---\nBody.\n")
+    assert "Read-only" in _toml(out)["developer_instructions"]
+
+
+def test_convert_keeps_a_hand_written_codex_policy(tmp_path):
+    command = _write(tmp_path, ".claude/commands/c.md", "---\ndescription: run c\n---\nRun it\n")
+    _write(tmp_path, ".agents/skills/c/SKILL.md", agent_files.as_skill("c", command.read_text()))
+    _write(tmp_path, ".agents/skills/c/agents/openai.yaml", "interface:\n  display_name: C\n")
+    _apply(tmp_path)
+    assert (tmp_path / ".agents/skills/c/agents/openai.yaml").read_text() == "interface:\n  display_name: C\n"
