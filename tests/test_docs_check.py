@@ -378,3 +378,28 @@ def test_unreadable_agent_keeps_the_report(git_repo):
 def test_rules_are_in_the_doc_set(git_repo):
     commit(git_repo, {"docs/agents/rules/r.md": "See `scripts/gone.py`.\n"})
     assert ("docs/agents/rules/r.md", "scripts/gone.py") in {d[:2] for d in dead(run(git_repo))}
+
+
+def test_coverage_defaults():
+    opts = docs_check.settings({})
+    assert opts["coverage_hint"] == 10 and opts["lists"] == []
+
+
+@pytest.mark.parametrize("value", [-1, True, "10", 1.5])
+def test_invalid_coverage_hint(value):
+    with pytest.raises(ConfigError, match="coverage_hint"):
+        docs_check.settings({"docs_sync": {"coverage_hint": value}})
+
+
+@pytest.mark.parametrize("entry", [
+    "agents/*.md", {}, {"files": 3}, {"files": "a/*", "pattern": "("}, {"files": "a/*", "pattern": "x"},
+    {"files": "a/*", "pattern": "(a)(b)"}, {"files": "a/*", "docs": "README.md"}, {"files": "a/*", "other": 1},
+])
+def test_invalid_lists_entry(entry):
+    with pytest.raises(ConfigError, match="lists"):
+        docs_check.settings({"docs_sync": {"lists": [entry]}})
+
+
+def test_valid_lists_entry():
+    entry = {"files": "agents/*.md", "pattern": r"^name: (\w+)", "docs": ["README.md"]}
+    assert docs_check.settings({"docs_sync": {"lists": [entry]}})["lists"] == [entry]

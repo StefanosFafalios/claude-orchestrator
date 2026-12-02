@@ -64,6 +64,13 @@ docs passes (`/smart-task`'s docs phase, the session's docs step and `/cost-awar
 write that report to a file and point `doc-updater` at it; `doc-updater` returns `verified` docs and the
 `user_docs` (README-type) it never edits.
 
+`scripts/docs_check.py coverage [--months N]` collects the coverage audit's evidence through
+`scripts/docs_coverage.py` into `.claude/orchestrator/docs-sync/coverage.json`: the base (the last commit
+older than the window, or the empty tree for a younger repository or a shallow clone), the uncovered code since it, commits per
+directory, commit subjects, list candidates (env vars, CI jobs, compose services, `docs_sync.lists`) and new
+files beside `Written from` sources. `/cost-aware-orchestrator:docs-coverage` turns it into a gap table. The
+`Stop` hook adds one notice per session when the working tree's uncovered files pass `docs_sync.coverage_hint`.
+
 ## Project rules and shared agent files
 
 `scripts/doc_rules.py` matches path-scoped rules (`docs/agents/rules/*.md`, Claude Code's `paths:` frontmatter
@@ -115,3 +122,32 @@ scope. Root instructions default to `docs/AI_CONTEXT.md`; nested scopes use a lo
 file. A private journal and temporary backups allow the next `--apply` to recover an
 interrupted run; successful runs remove them. Run without `--apply` to review the
 plan and see whether recovery is pending.
+
+## Environment variables
+
+| Variable | Read by | Set by | Purpose |
+|---|---|---|---|
+| `CLAUDE_BIN` | `scripts/claude_with_fallback.sh`, `scripts/openrouter_run.py` | user | Claude executable (default `claude`) |
+| `CLAUDE_CODE_SESSION_ID` | `scripts/session_usage.py` | Claude Code | Current session id for usage accounting |
+| `CLAUDE_EFFORT` | `scripts/claude_with_fallback.sh` | user | Optional `--effort` for Claude runs |
+| `CLAUDE_MODEL` | `scripts/claude_with_fallback.sh` | user | Optional `--model` for Claude runs |
+| `CLAUDE_PERMISSION_MODE` | `scripts/claude_with_fallback.sh` | user | Permission mode for Claude runs (default `acceptEdits`) |
+| `CLAUDE_PROJECT_DIR` | `scripts/engine_state.py`, `hooks/scripts/*.py` | Claude Code | Project root (default: current directory) |
+| `CODEX_BIN` | `scripts/codex_with_fallback.sh`, `scripts/engine_state.py`, `scripts/openrouter_run.py` | user | Codex executable (default `codex`) |
+| `CODEX_EFFORT` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Reasoning effort for a Codex run |
+| `CODEX_HOME` | `scripts/session_usage.py`, `scripts/usage_sources.py` | user | Codex home for session logs (default `~/.codex`) |
+| `CODEX_LAST_MESSAGE` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | File that receives the final Codex message |
+| `CODEX_MODEL` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Model for a Codex run |
+| `CODEX_SANDBOX` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` | Sandbox for a Codex run (default `read-only`) |
+| `CODEX_SEARCH` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` (research role) | `1` adds `--search` to a Codex run |
+| `OPENROUTER_API_BASE` | `scripts/openrouter_budget.py` | user, tests | OpenRouter API base URL (default `https://openrouter.ai/api/v1`) |
+| `OPENROUTER_API_KEY` | `scripts/engine_state.py`, `scripts/openrouter_budget.py`, `scripts/openrouter_run.py` | user (shell profile) | OpenRouter key, the default name in `openrouter.key_env`; never stored in the project |
+| `OPENROUTER_EFFORT` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py`, user | Effort for an OpenRouter run |
+| `OPENROUTER_LAST_MESSAGE` | `scripts/openrouter_run.py` | `scripts/orchestrate.py` | File that receives the final OpenRouter message |
+| `OPENROUTER_MODEL` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py` | Model slug for an OpenRouter run (required) |
+| `OPENROUTER_POLL_SECONDS` | `scripts/openrouter_run.py` | user | Poll interval for OpenRouter runs (default 30) |
+| `OPENROUTER_SANDBOX` | `scripts/openrouter_run.py` | `scripts/orchestrate.py` | Sandbox for an OpenRouter run (default `read-only`) |
+| `ORCHESTRATOR_CLAUDE_USAGE_FILE` | `scripts/usage_sources.py` | user | Override for the Claude status line input file |
+| `ORCHESTRATOR_DEFAULT_CONFIG` | `scripts/engine_state.py` | user | Override for the default config path |
+| `ORCHESTRATOR_OPENROUTER_MODELS_FILE` | `scripts/openrouter_budget.py` | tests | Override for the OpenRouter models cache |
+| `ORCHESTRATOR_OPENROUTER_USAGE_FILE` | `scripts/openrouter_budget.py` | tests | Override for the OpenRouter key usage cache |

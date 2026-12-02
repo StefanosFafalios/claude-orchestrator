@@ -14,6 +14,8 @@ put reference material in docs/agents/, listed in the docs table below.
 6. Run the plugin's docs check and fix the docs it lists.
 7. Commit the code and its docs together.
 
+After adding a package or integration, run /cost-aware-orchestrator:docs-coverage to find what no doc covers.
+
 ## Docs
 
 | Doc | Read when | How |

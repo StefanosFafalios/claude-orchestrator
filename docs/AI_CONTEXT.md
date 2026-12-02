@@ -31,6 +31,8 @@ project's `.claude/orchestrator.config.json`.
 6. Run `python3 scripts/docs_check.py report` and fix or verify every doc it lists.
 7. Commit the code and its docs together.
 
+After adding a package or integration, run `/cost-aware-orchestrator:docs-coverage` to find what no doc covers.
+
 ## Docs
 
 | Doc | Read when | How |

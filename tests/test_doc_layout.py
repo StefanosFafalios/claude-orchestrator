@@ -32,7 +32,7 @@ def test_rules_have_paths_and_match_their_files():
 
 def test_recipes_cite_existing_sections_and_end_the_same_way():
     recipes = re.split(r"^## \d+\. ", RECIPES.read_text(), flags=re.M)[1:]
-    assert len(recipes) == 7
+    assert len(recipes) == 8
     tails = set()
     for recipe in recipes:
         read = re.search(r"^Read: (.*)$", recipe, re.M).group(1)

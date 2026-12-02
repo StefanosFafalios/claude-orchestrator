@@ -35,8 +35,9 @@ DEFAULTS = {
                          "*.lock", "package-lock.json"],
     "generic_basenames": ["__init__", "__main__", "index", "main", "utils", "util", "helpers", "common", "types",
                           "constants", "config", "settings", "models", "README", "setup", "conftest", "test"],
+    "coverage_hint": 10, "lists": [],
 }
-LIST_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, list)]
+LIST_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, list) and k != "lists"]  # lists of strings
 DOC_GLOBS = ("AI_CONTEXT.md", "*/AI_CONTEXT.md", "CLAUDE.md", "*/CLAUDE.md", "AGENTS.md", "*/AGENTS.md",
              "docs/agents/*.md", ".claude/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", ".claude/agents/*.md")
 PLUGIN_GLOBS = ("skills/*/SKILL.md", "agents/*.md", "commands/*.md")  # doc-updater's scope for a plugin project
@@ -65,7 +66,31 @@ def settings(config: dict | None) -> dict:
     for key in LIST_KEYS:
         if not isinstance(out[key], list) or not all(isinstance(v, str) for v in out[key]):
             raise ConfigError(f"docs_sync.{key} must be a list of strings")
+    hint = out["coverage_hint"]
+    if isinstance(hint, bool) or not isinstance(hint, int) or hint < 0:
+        raise ConfigError("docs_sync.coverage_hint must be a non-negative integer")
+    if not isinstance(out["lists"], list):
+        raise ConfigError("docs_sync.lists must be a list of objects")
+    for entry in out["lists"]:
+        _check_list_entry(entry)
     return out
+
+
+def _check_list_entry(entry) -> None:
+    """One ``docs_sync.lists`` entry: ``files`` glob, optional one-group ``pattern``, optional ``docs`` list."""
+    shape = 'docs_sync.lists entries must look like {"files": "<glob>", "pattern": "<regex>", "docs": [...]}'
+    if not isinstance(entry, dict) or not isinstance(entry.get("files"), str) or set(entry) - {"files", "pattern", "docs"}:
+        raise ConfigError(shape)
+    docs = entry.get("docs", [])
+    if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
+        raise ConfigError(shape)
+    if "pattern" in entry:
+        try:
+            groups = re.compile(entry["pattern"]).groups if isinstance(entry["pattern"], str) else None
+        except re.error as exc:
+            raise ConfigError(f"docs_sync.lists pattern {entry['pattern']!r} does not compile: {exc}") from exc
+        if groups != 1:
+            raise ConfigError(f"docs_sync.lists pattern {entry['pattern']!r} must have exactly one group")
 
 
 def _run_git(root: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
@@ -255,6 +280,14 @@ def dead_paths(root: Path, docs: list, universe: set, changed: dict, opts: dict,
 MIRRORS = re.compile(r"^\.claude/(rules/[^/]+\.md|skills/[^/]+)$|^\.codex/agents/[^/]+\.toml$")
 
 
+def reference_globs(root: Path, opts: dict) -> tuple:
+    """``(doc_globs, ref_globs)``: the docs the check maintains, and those plus the docs it only reads."""
+    doc_globs = list(DOC_GLOBS) + opts["docs"]
+    if (root / ".claude-plugin" / "plugin.json").is_file():
+        doc_globs += PLUGIN_GLOBS
+    return doc_globs, doc_globs + ["README.md"] + opts["ref_docs"]
+
+
 def _empty(base: str, skipped: str | None = None) -> dict:
     result = {"base": base, "changed_code": [], "docs_modified": [], "docs_to_review": [], "dead_paths": [],
               "uncovered": [], "warnings": [], "doc_count": 0, "stale_mirrors": []}
@@ -273,10 +306,7 @@ def check(root: Path, base: str = "HEAD", config: dict | None = None) -> dict:
         universe -= {p for p, status in changed.items() if status == "D"}  # deleted with plain rm or mv
     except GitError as exc:
         return _empty(base, str(exc))
-    doc_globs = list(DOC_GLOBS) + opts["docs"]
-    if (root / ".claude-plugin" / "plugin.json").is_file():
-        doc_globs += PLUGIN_GLOBS
-    ref_globs = doc_globs + ["README.md"] + opts["ref_docs"]
+    doc_globs, ref_globs = reference_globs(root, opts)
     result = _empty(base)
     result["docs_modified"] = sorted(p for p in changed if _matches(p, ref_globs))
     result["changed_code"] = sorted(p for p in changed if not _matches(p, ref_globs)
@@ -317,8 +347,12 @@ def main(argv: list | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     report = sub.add_parser("report", help="print what the working tree made stale, as one JSON object")
     report.add_argument("--since", help="compare against this commit, so committed changes count too")
+    coverage = sub.add_parser("coverage", help="collect the coverage audit's evidence into a file, print a summary")
+    coverage.add_argument("--months", type=int, default=6, help="how far back to look (default 6)")
     args = parser.parse_args(argv)
     root = project_dir()
+    if args.command == "coverage":
+        return _coverage(root, args.months)
     base = "HEAD"
     try:
         if args.since:
@@ -336,6 +370,25 @@ def main(argv: list | None = None) -> int:
         return 2
     print(json.dumps(result))
     return 1 if result["dead_paths"] else 0
+
+
+def _coverage(root: Path, months: int) -> int:
+    import docs_coverage  # imported here: it imports this module
+
+    if months <= 0:
+        print("error: --months must be a positive integer", file=sys.stderr)
+        return 2
+    try:
+        result = docs_coverage.collect(root, months)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if result.get("skipped"):
+        print(f"docs coverage skipped: {result['skipped']}")
+        return 0
+    path = docs_coverage.write(root, result)
+    print(docs_coverage.summary(result, str(path.relative_to(root))))
+    return 0
 
 
 if __name__ == "__main__":
