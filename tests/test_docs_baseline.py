@@ -75,3 +75,42 @@ def test_repeated_paragraphs(git_repo):  # noqa: F811
                             f"\n@{PARA}\n"})
     found = docs_baseline.repeated(git_repo, ["AGENTS.md", "docs/agents/a.md"])
     assert found == [{"text": PARA[:120], "docs": ["AGENTS.md", "docs/agents/a.md"]}]
+
+
+def test_packages_and_nested_contexts():
+    universe = ["package.json", "web/package.json", "api/pyproject.toml", "api/AI_CONTEXT.md", "svc/App.csproj",
+                "node_modules/x/package.json", ".venv/y/setup.py"]
+    assert docs_baseline.packages(docs_baseline.readable(universe, {"ignore": []})) == [
+        {"dir": "api", "manifest": "pyproject.toml", "context": True},
+        {"dir": "svc", "manifest": "App.csproj", "context": False},
+        {"dir": "web", "manifest": "package.json", "context": False}]
+
+
+def test_readable_drops_env_vendored_and_ignored():
+    assert docs_baseline.readable([".env.example", "a/.env", "node_modules/x/a.js", ".venv/b.py",
+                                   ".github/workflows/ci.yml", "gen/x.py", "src/a.py"], {"ignore": ["gen/*"]}) == [
+        ".github/workflows/ci.yml", "src/a.py"]
+
+
+def test_commands_from_each_source(git_repo):  # noqa: F811
+    files = {"package.json": '{"scripts": {"test": "jest"}}', "Makefile": ".PHONY: lint\nlint:\n\truff .\n",
+             "pyproject.toml": "[tool.pytest.ini_options]\nx = 1\n[tool.ruff]\n",
+             ".github/workflows/ci.yml": "jobs:\n  t:\n    steps:\n      - run: npm test\n"}
+    write(git_repo, files)
+    found = docs_baseline.commands(git_repo, sorted(files))
+    assert sorted((c["source"], c["name"], c["command"]) for c in found) == [
+        (".github/workflows/ci.yml", "run", "npm test"), ("Makefile", "lint", "make lint"),
+        ("package.json", "test", "jest"), ("pyproject.toml", "pytest", "pytest"),
+        ("pyproject.toml", "ruff", "ruff check .")]
+
+
+def test_bad_manifests_are_skipped(git_repo):  # noqa: F811
+    write(git_repo, {"package.json": "{not json", "a/package.json": '{"scripts": []}', "b/package.json": "[1]"})
+    assert docs_baseline.commands(git_repo, ["a/package.json", "b/package.json", "package.json"]) == []
+
+
+def test_layout_counts():
+    universe = ["src/a.py", "src/b.py", "src/c.js", "docs/x.md", "README", "setup.py"]
+    assert docs_baseline.layout(universe) == {
+        "dirs": [{"dir": "src", "files": 3}, {"dir": "docs", "files": 1}],
+        "extensions": [{"ext": ".py", "files": 3}, {"ext": ".js", "files": 1}, {"ext": ".md", "files": 1}]}

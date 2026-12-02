@@ -6,7 +6,10 @@
 """
 from __future__ import annotations
 
+import fnmatch
+import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import docs_coverage
@@ -16,6 +19,13 @@ PLACEHOLDERS = ("Describe the project here.", "Not configured", "Describe projec
 ROUTER_BUDGET = 150  # lines: past it the router is a split candidate
 MIN_REPEAT = 80  # characters: shorter repeated paragraphs are boilerplate, not duplicated guidance
 SHOWN = 120  # characters of a repeated paragraph kept in the evidence
+MANIFESTS = ("package.json", "pyproject.toml", "setup.py", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
+             "build.gradle.kts", "Gemfile", "composer.json", "mix.exs")
+SKIP_DIRS = ("node_modules", "vendor", "dist", "build")
+PYPROJECT_TOOLS = {"pytest": "pytest", "ruff": "ruff check .", "mypy": "mypy ."}
+TOOL_RX = re.compile(r"^\[tool\.(pytest|ruff|mypy)\b", re.M)
+MAKE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?!=)", re.M)
+RUN_RX = re.compile(r"^\s*(?:-\s+)?run:[ \t]*([^|>\s].*?)\s*$", re.M)
 AGENTS_RX = re.compile(re.escape(AGENTS_POINTER).replace(re.escape("{}"), "(.+?)"))
 
 
@@ -94,3 +104,69 @@ def repeated(root: Path, docs: list) -> list:
             seen.setdefault(paragraph, []).append(doc)
     return sorted(({"text": p[:SHOWN], "docs": sorted(set(d))} for p, d in seen.items() if len(set(d)) > 1),
                   key=lambda e: e["text"])
+
+
+def readable(universe: list, opts: dict) -> list:
+    """The paths the baseline may read: no ``.env*`` file, nothing vendored, built, hidden or ignored."""
+    def keep(path: str) -> bool:
+        parts = path.split("/")
+        if parts[-1].startswith(".env") or any(p in SKIP_DIRS for p in parts[:-1]):
+            return False
+        if any(p.startswith(".") for p in parts[:-1]) and not path.startswith(".github/workflows/"):
+            return False
+        return not any(fnmatch.fnmatchcase(path, g) for g in opts.get("ignore", []))
+    return [p for p in universe if keep(p)]
+
+
+def _manifest(name: str) -> bool:
+    return name in MANIFESTS or name.endswith(".csproj")
+
+
+def packages(universe: list) -> list:
+    """Directories below the root that hold a manifest, and whether each has a nested ``AI_CONTEXT.md``."""
+    present, found = set(universe), {}
+    for path in universe:
+        directory, _, name = path.rpartition("/")
+        if directory and _manifest(name):
+            found.setdefault(directory, name)
+    return [{"dir": d, "manifest": m, "context": f"{d}/AI_CONTEXT.md" in present} for d, m in sorted(found.items())]
+
+
+def _scripts(text: str) -> dict:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    return {k: v for k, v in scripts.items() if isinstance(v, str)} if isinstance(scripts, dict) else {}
+
+
+def commands(root: Path, universe: list) -> list:
+    """Candidate test, lint, build and run commands with the file each came from."""
+    found = []
+    for path in universe:
+        name = path.rsplit("/", 1)[-1]
+        workflow = path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))
+        if name not in ("package.json", "Makefile", "pyproject.toml") and not workflow:
+            continue
+        text = _text(root, path)
+        if text is None:
+            continue
+        if name == "package.json":
+            found += [{"source": path, "name": n, "command": c} for n, c in _scripts(text).items()]
+        elif name == "Makefile":
+            found += [{"source": path, "name": t, "command": f"make {t}"} for t in dict.fromkeys(MAKE_RX.findall(text))]
+        elif name == "pyproject.toml":
+            found += [{"source": path, "name": t, "command": PYPROJECT_TOOLS[t]}
+                      for t in dict.fromkeys(TOOL_RX.findall(text))]
+        else:
+            found += [{"source": path, "name": "run", "command": c} for c in RUN_RX.findall(text)]
+    return found
+
+
+def layout(universe: list) -> dict:
+    """Top-level directories by file count, and the five most common file extensions."""
+    dirs = Counter(p.split("/", 1)[0] for p in universe if "/" in p)
+    exts = Counter(Path(p).suffix for p in universe if Path(p).suffix)
+    return {"dirs": [{"dir": d, "files": n} for d, n in sorted(dirs.items(), key=lambda e: (-e[1], e[0]))],
+            "extensions": [{"ext": e, "files": n} for e, n in sorted(exts.items(), key=lambda e: (-e[1], e[0]))[:5]]}
