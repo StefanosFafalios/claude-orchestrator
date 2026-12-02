@@ -124,3 +124,22 @@ def test_routines_and_release_recipe_suggest_the_audit():
         assert "/cost-aware-orchestrator:docs-coverage" in (ROOT / path).read_text(), path
     assert "coverage_hint" in (ROOT / "commands" / "setup.md").read_text()
     assert "coverage_hint" in (ROOT / "README.md").read_text()
+
+
+def test_coverage_command_has_a_baseline_mode():
+    text = COVERAGE.read_text()
+    assert "--baseline" in text.split("---\n", 2)[1]
+    for needle in ("coverage --baseline", "structure summary", ".env", "run `/cost-aware-orchestrator:setup` first",
+                   "router_placeholders", "two or more components", "3 or more", "enforced by tooling",
+                   "only what differs", "Enhance", "150 lines", "repeated", "never drops a fact",
+                   "git status --porcelain", "Outside git", "steps 4 to 8"):
+        assert needle in text, needle
+
+
+def test_setup_offers_the_baseline():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    assert "docs-coverage --baseline" in text and "placeholders" in text and "git status --porcelain" in text
+
+
+def test_template_routine_names_the_baseline():
+    assert "docs-coverage --baseline" in (ROOT / "templates" / "AI_CONTEXT.md.template").read_text()

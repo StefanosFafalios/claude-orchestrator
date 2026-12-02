@@ -77,6 +77,12 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agent_files.py" --apply` so Claude loads the new rules and
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report`, and fix any dead path it lists.
 
+   When the router is missing, still holds the template's placeholders ("Describe the project here.", "Not
+   configured"), or the project has no instruction doc besides the router and its pointers, offer
+   `/cost-aware-orchestrator:docs-coverage --baseline` to scout the project and propose its first docs. Offer it
+   only when `git status --porcelain -- <router> docs/agents .claude/rules` prints nothing; otherwise ask the user
+   to commit and run it later.
+
 6. **OpenRouter** (optional engine): ask whether to enable it; skip on no. Never ask for or
    print the API key, and never store it in the project; only check that the variable is set.
    1. Account: open https://openrouter.ai, sign in, then Settings -> Credits -> add credits.
