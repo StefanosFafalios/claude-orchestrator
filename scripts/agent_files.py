@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -328,8 +329,45 @@ def _plan(root: Path, kinds: set) -> list:
         if name not in converting and text and not any(a["source"] == f"{SKILLS}/{name}" for a in skill_actions) \
                 and as_skill(name, text) != text:
             skill_actions.append(_act("skill", "add_name", shared, shared))
+    actions += _old_conversions(root, converting)
     keep = [a for a in actions + skill_actions if a["kind"] in kinds]
     return keep + (_agent_plan(root) if "agent" in kinds else [])
+
+
+def _converted_names(root: Path) -> set:
+    """Names whose command file a commit deleted while adding the same-named shared skill: an earlier ``--apply``
+    conversion. Empty outside git or without that history (a shallow clone)."""
+    try:
+        out = subprocess.run(["git", "-c", "core.quotePath=false", "log", "--name-status", "--no-renames", "--relative",
+                              "--format=%x01", "--", COMMANDS, SKILLS], cwd=root, capture_output=True, text=True,
+                             check=False, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if out.returncode != 0:
+        return set()
+    names = set()
+    for commit in out.stdout.split("\x01"):
+        deleted, added = set(), set()
+        for line in commit.splitlines():
+            status, _, path = line.partition("\t")
+            if status == "D" and path.startswith(COMMANDS + "/") and path.endswith(".md"):
+                deleted.add(path[len(COMMANDS) + 1:-3])
+            elif status == "A" and path.startswith(SKILLS + "/") and path.endswith("/SKILL.md"):
+                added.add(path[len(SKILLS) + 1:-len("/SKILL.md")])
+        names |= deleted & added
+    return names
+
+
+def _old_conversions(root: Path, converting: set) -> list:
+    """Skills converted from commands before 0.24.2, which wrote no Codex policy: add the explicit-only one."""
+    names = [n for n in _names(root, SKILLS) if n not in converting and not (root / SKILLS / n).is_symlink()
+             and (root / SKILLS / n / "SKILL.md").is_file()
+             and not os.path.lexists(root / SKILLS / n / "agents" / "openai.yaml")
+             and not os.path.lexists(root / COMMANDS / f"{n}.md")]
+    converted = _converted_names(root) if names else set()  # git only when a candidate exists
+    return [_act("command", "explicit_only", f"{COMMANDS}/{n}.md", f"{SKILLS}/{n}/agents/openai.yaml",
+                 "converted from a command before 0.24.2 (git history); Codex should run it only when asked")
+            for n in names if n in converted]
 
 
 def _do(root: Path, act: dict) -> None:
@@ -344,6 +382,8 @@ def _do(root: Path, act: dict) -> None:
         os.unlink(target)
     elif act["action"] == "add_name":
         _write(target, as_skill(target.parent.name, target.read_text(encoding="utf-8")))
+    elif act["action"] == "explicit_only":
+        _write(target, EXPLICIT_ONLY)
     elif act["action"] == "generate":
         _write(target, codex_agent(act["source"], source.read_text(encoding="utf-8")))
     elif act["action"] == "convert":

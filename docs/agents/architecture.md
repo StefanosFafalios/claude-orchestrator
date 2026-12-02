@@ -86,7 +86,8 @@ prompts (`## Project rules`, at most 12,000 characters), never in docs or resear
 the brief names plus the working tree's changes; absolute paths inside the project count as relative ones.
 `scripts/agent_files.py` shares a consuming project's knowledge with Codex: `.claude/rules/*` and
 `.claude/skills/*` become relative links to `docs/agents/rules/*.md` and `.agents/skills/*/`, commands become
-skills (an `openai.yaml` policy in each skill's `agents` folder makes them explicit-only in Codex), and `.codex/agents/*.toml` is generated
+skills (an `openai.yaml` policy in each skill's `agents` folder makes them explicit-only in Codex; `explicit_only`
+adds it to skills a commit converted from a command before 0.24.2, found in git history), and `.codex/agents/*.toml` is generated
 from `.claude/agents/*.md` (a `tools:` limit without an editing tool becomes a read-only instruction; an agent that loses its description
 loses its TOML). `docs_check.py` reports
 a drifted generated file in `stale_mirrors`, reading no agent file until one has been generated nor one older than

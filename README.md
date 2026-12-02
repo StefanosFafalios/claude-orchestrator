@@ -177,7 +177,7 @@ your yes; after adding a rule, skill, command or agent, run the plugin's `script
 |---|---|---|
 | Rules | `docs/agents/rules/<name>.md`, `paths:` globs in the frontmatter | Claude through a `.claude/rules/` link, loaded when it touches a matching file; Codex and OpenRouter in the `## Project rules` section of their briefs and handoffs |
 | Skills | `.agents/skills/<name>/SKILL.md` | Claude through a `.claude/skills/` link; Codex natively (`$name`) |
-| Commands | converted to skills | Claude keeps `/name`; Codex runs `$name`, only when asked by name (`agents/openai.yaml` turns implicit use off; skills converted before 0.24.2 need that file added by hand) |
+| Commands | converted to skills | Claude keeps `/name`; Codex runs `$name`, only when asked by name (`agents/openai.yaml` turns implicit use off; rerunning `/setup` adds it to skills converted before 0.24.2) |
 | Agents | `.claude/agents/<name>.md` | Codex gets `.codex/agents/<name>.toml`, generated with a "generated from" header; a `tools:` list without an editing tool becomes a read-only instruction (Codex cannot give one agent its own sandbox) |
 
 Nested `AI_CONTEXT.md` files (package rules) reach Codex and OpenRouter briefs the same way, for the

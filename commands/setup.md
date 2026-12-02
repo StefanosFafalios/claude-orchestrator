@@ -65,6 +65,12 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
    it with `--apply` and report any failed action.
 
+   When `/setup` is rerun on a project set up by an earlier release, the same plan holds the upgrade steps.
+   `generate` refreshes Codex agents that no longer match their Claude file. `explicit_only` adds the Codex policy
+   that runs a skill only when asked to each skill converted from a command before 0.24.2; it is found in git
+   history (a commit that deleted the command and added the skill), so a shallow clone or uncommitted conversion
+   shows none.
+
    When the root common file is over 150 lines, offer to split it into a router and reference docs, so
    every session loads only what every task needs. Offer it only in a git repository where
    `git status --porcelain -- <file> docs/agents .claude/rules` prints nothing (no uncommitted changes), so the split is the only change
