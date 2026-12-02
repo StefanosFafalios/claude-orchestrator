@@ -28,9 +28,12 @@ SAFE_SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MAX_DEAD_BLOCKS = 3
 MAX_LINES = 20
 STATE_DAYS = 7
-DOCS_MESSAGE = ("Docs sync required: the changed code is described in these docs. Run "
-                "`/cost-aware-orchestrator:docs-sync`, or dispatch the cheap `doc-updater` agent on the docs below, to "
-                "update what the change made stale, then state which docs were updated and which were verified unchanged. This list blocks once.")
+# A cold cheap agent beats the session model re-reading docs; a one-line fix already in context is cheaper inline.
+DOCS_MESSAGE = ("Docs sync required: the changed code is described in these docs. When more than one doc is listed "
+                "or the fix needs reading, run `/cost-aware-orchestrator:docs-sync` or dispatch the cheap `doc-updater` "
+                "agent on the docs below; fix inline only a one-line change you already have in context. Update what "
+                "the change made stale, then state which docs were updated and which were verified unchanged. "
+                "This list blocks once.")
 AGENT_FILES = Path(__file__).resolve().parents[2] / "scripts" / "agent_files.py"
 MIRROR_MESSAGE = ("Generated Codex agents no longer match their Claude agent files. Run "
                   f"`python3 \"{AGENT_FILES}\" --apply --kind agent` to regenerate them. This list blocks once.")

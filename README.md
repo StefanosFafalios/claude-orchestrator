@@ -269,7 +269,8 @@ that may need you as `user_docs`), and never commits.
 **Docs sync check.** A `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
 the working tree with the last commit and blocks the turn when the change left an instruction
 doc stale: a doc citing a path this change removed (up to three times, then it hands over to
-you), or a doc that names or owns a changed file (once per doc per session). Older dead paths
+you), or a doc that names or owns a changed file (once per doc per session; the message sends more than one doc,
+or a fix that needs reading, to the cheap `doc-updater` and keeps only a one-line fix inline). Older dead paths
 in untouched docs get a one-line notice. A doc owns files through a `## Doc ownership` table
 (`` | `glob` | AD or M | `doc`, ... | ``) or a `Written from` line naming its sources. Projects
 without instruction docs, without git, or with `"automatic": false` are never blocked. Set

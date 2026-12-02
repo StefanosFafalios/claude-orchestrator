@@ -170,8 +170,10 @@ def test_block_message_names_the_command():
     assert docs_sync_stop.DOCS_MESSAGE.endswith("This list blocks once.")
 
 
-def test_block_message_keeps_the_agent_fallback():
-    assert "doc-updater" in docs_sync_stop.DOCS_MESSAGE
+def test_block_message_routes_doc_work_by_size():
+    message = docs_sync_stop.DOCS_MESSAGE
+    assert "doc-updater" in message and "more than one doc" in message
+    assert "fix inline only a one-line change you already have in context" in message
 
 
 def test_stale_mirrors_block_once():
