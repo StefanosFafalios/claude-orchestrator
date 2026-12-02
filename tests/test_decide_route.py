@@ -38,7 +38,7 @@ def test_decided_route_is_returned(project, write_config, monkeypatch, fake_open
     assert (result["route"], result["model"]) == ("complex", "vendor/cheap")
     assert "two services" in result["reason"]
     request = json.loads(fake_openrouter.chat_requests[0]["body"])
-    assert request["model"] == "vendor/cheap" and request["temperature"] == 0 and request["max_tokens"] <= 300
+    assert request["model"] == "vendor/cheap" and request["temperature"] == 0 and request["max_tokens"] == 1000
     text = json.dumps(request["messages"])
     assert "supercritical = needs frontier reasoning" in text and "add unit tests for parser" in text
 
@@ -146,3 +146,13 @@ def test_usable_follows_config_and_state(project, write_config, monkeypatch):
     assert decide_route.usable(config, load_state())
     monkeypatch.delenv("OPENROUTER_API_KEY")
     assert not decide_route.usable(config, load_state())
+
+
+def test_reasoning_that_uses_every_token_is_a_clear_fallback(project, write_config, monkeypatch, fake_openrouter):
+    """A reasoning model can spend the whole budget thinking and return no content."""
+    enable_decider(write_config, monkeypatch)
+    fake_openrouter.chat_body = {"choices": [{"finish_reason": "length",
+                                              "message": {"role": "assistant", "content": None}}]}
+    code, out, err = decide(project, "migrate the setup flow")
+    assert code == 3 and out == ""
+    assert "no answer (finish_reason length)" in err and "NoneType" not in err

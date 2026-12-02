@@ -74,7 +74,7 @@ def decide(prompt: str, config: dict, state: dict) -> dict:
         "model": picked["model"],
         "messages": [{"role": "system", "content": INSTRUCTIONS},
                      {"role": "user", "content": redact(prompt)[:MAX_PROMPT_CHARS]}],
-        "max_tokens": 300,
+        "max_tokens": 1000,  # reasoning tokens count too, and vary per call: 300 sometimes left no answer
         "temperature": 0,
         "reasoning": {"effort": picked["effort"]},
     }
@@ -82,7 +82,10 @@ def decide(prompt: str, config: dict, state: dict) -> dict:
     request = urllib.request.Request(ob.api_base() + "/chat/completions", data=json.dumps(body).encode("utf-8"),
                                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        content = json.loads(response.read().decode("utf-8"))["choices"][0]["message"]["content"]
+        choice = json.loads(response.read().decode("utf-8"))["choices"][0]
+    content = choice["message"].get("content")
+    if not isinstance(content, str) or "{" not in content:
+        raise Fallback(f"the decider gave no answer (finish_reason {choice.get('finish_reason')})")
     answer = json.loads(content[content.index("{"):content.rindex("}") + 1])
     decided = answer.get("route")
     if decided not in ROUTES:
