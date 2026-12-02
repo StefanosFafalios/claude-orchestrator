@@ -79,3 +79,63 @@ def test_cli_outside_git_is_skipped(project, monkeypatch, capsys):
     assert docs_check.main(["coverage"]) == 0
     assert "skipped" in capsys.readouterr().out
     assert not (project / ".claude/orchestrator/docs-sync/coverage.json").exists()
+
+
+def names(result, key):
+    return {e["name"] for e in result["candidates"][key]}
+
+
+def test_env_vars_from_python_js_and_go(git_repo):  # noqa: F811
+    commit(git_repo, {
+        "a/x.py": 'os.getenv("API_URL"); os.environ["TOKEN_DIR"]; os.environ.get("DOCUMENTED")\n',
+        "web/y.js": "process.env.PORT; process.env['NODE_MODE']\n",
+        "cmd/z.go": 'os.Getenv("GO_FLAG")\n',
+        "AGENTS.md": "Set `DOCUMENTED` first.\n",
+    })
+    got = names(docs_coverage.collect(git_repo, 6, config={}), "env_vars")
+    assert got == {"API_URL", "TOKEN_DIR", "PORT", "NODE_MODE", "GO_FLAG"}
+
+
+def test_shell_locals_and_builtins_are_not_env_vars(git_repo):  # noqa: F811
+    commit(git_repo, {"s/run.sh": 'local name=1\nOUT=x\necho "$name $OUT $HOME ${CONFIG_DIR:-/etc} $PATH"\n'
+                                  "for ITEM in a; do echo $ITEM; done\n"})
+    assert names(docs_coverage.collect(git_repo, 6, config={}), "env_vars") == {"CONFIG_DIR"}
+
+
+def test_yaml_keys_one_level_under_the_parent(git_repo):  # noqa: F811
+    commit(git_repo, {
+        ".github/workflows/ci.yml": "on: push\njobs:\n  # comment\n  lint:\n    runs-on: x\n    steps:\n"
+                                    "      - run: a\n\n  test:\n    runs-on: x\nenv:\n  FOO: 1\n",
+        "deploy/docker-compose.yml": "services:\n  db:\n    image: x\n  web:\n    image: y\nvolumes:\n  data:\n",
+        "AGENTS.md": "The `web` service.\n",
+    })
+    result = docs_coverage.collect(git_repo, 6, config={})
+    assert names(result, "ci_jobs") == {"lint", "test"} and names(result, "compose_services") == {"db"}
+
+
+def test_configured_lists_with_and_without_pattern(git_repo):  # noqa: F811
+    commit(git_repo, {"agents/alpha.md": "x", "agents/beta.md": "x", "README.md": "Agents: alpha.\n",
+                      "m/roles.py": 'ROLES = ("scout", "docs")\n', "AGENTS.md": "Roles: scout.\n"})
+    config = {"docs_sync": {"lists": [{"files": "agents/*.md", "docs": ["README.md"]},
+                                      {"files": "m/roles.py", "pattern": r'"(\w+)"'}]}}
+    assert names(docs_coverage.collect(git_repo, 6, config=config), "lists") == {"beta", "docs"}
+
+
+def test_missing_list_doc_makes_every_name_a_candidate(git_repo):  # noqa: F811
+    commit(git_repo, {"agents/alpha.md": "x", "AGENTS.md": "alpha\n"})
+    config = {"docs_sync": {"lists": [{"files": "agents/*.md", "docs": ["nope.md"]}]}}
+    assert names(docs_coverage.collect(git_repo, 6, config=config), "lists") == {"alpha"}
+
+
+def test_binary_and_large_files_are_skipped(git_repo):  # noqa: F811
+    commit(git_repo, {"a/big.py": "os.getenv('BIG_VAR')\n" + "#" * 1_100_000, "AGENTS.md": "x\n"})
+    (git_repo / "a/blob.py").write_bytes(b"\x00os.getenv('BIN_VAR')")
+    assert names(docs_coverage.collect(git_repo, 6, config={}), "env_vars") == set()
+
+
+def test_new_files_in_a_written_from_directory(git_repo):  # noqa: F811
+    commit(git_repo, {"docs/agents/api.md": "# API\n\nWritten from `api/routes.py`\n\nSee `api/auth.py`.\n",
+                      "api/routes.py": "1", "api/auth.py": "1"})
+    commit(git_repo, {"api/billing.py": "1", "api/auth.py": "2"})
+    result = docs_coverage.collect(git_repo, 6, config={})
+    assert result["written_from"] == [{"doc": "docs/agents/api.md", "dir": "api", "added": ["api/billing.py"]}]
