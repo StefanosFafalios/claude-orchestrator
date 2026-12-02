@@ -201,6 +201,7 @@ its file checklist; the scout returns the matching one.
 /cost-aware-orchestrator:smart-task Implement retry handling for webhook failures and update tests
 /cost-aware-orchestrator:engine-status
 /cost-aware-orchestrator:docs-sync          # or --since ORIG_HEAD after a pull
+/cost-aware-orchestrator:docs-coverage      # find what no doc covers; writes only what you approve
 /cost-aware-orchestrator:session-usage
 /cost-aware-orchestrator:reset-engine-state
 /cost-aware-orchestrator:openrouter on    # or off; needs OPENROUTER_API_KEY to take effect
@@ -284,7 +285,14 @@ in untouched docs get a one-line notice. A doc owns files through a `## Doc owne
 without instruction docs, without git, or with `"automatic": false` are never blocked. Set
 `"docs_sync": {"stop_hook": "report"}` for notices only, or `"off"`. Other `docs_sync` keys:
 `docs` and `ref_docs` (extra doc globs), `roots` (directories docs cite paths from),
-`allow_missing`, `ignore`, `uncovered_ignore` and `generic_basenames`. After pulling or merging
+`allow_missing`, `ignore`, `uncovered_ignore`, `generic_basenames`, `coverage_hint` and `lists`. When more
+changed files than `coverage_hint` (default 10, `0` for never) have no doc, the hook suggests the coverage
+audit once per session. `/cost-aware-orchestrator:docs-coverage` runs it: `docs_check.py coverage` collects the
+evidence over the last 6 months (code no doc covers, commits per directory, env vars, CI jobs, compose services
+and `lists` entries no doc names, new files beside a doc's `Written from` sources), the scout groups the commit
+subjects into kinds of change, and the session proposes the smallest home for each gap and writes only what
+you approve. A `lists` entry (`{"files": "<glob>", "pattern": "<regex with one group>", "docs": [...]}`)
+names a list the docs must keep complete. After pulling or merging
 other people's commits, run `/cost-aware-orchestrator:docs-sync --since ORIG_HEAD`. Every docs pass
 (`/smart-task`, the session's last step, `/docs-sync`) starts from this report; `doc-updater` lists the
 docs it verified unchanged and the README-type docs it leaves to you (`user_docs`).

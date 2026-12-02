@@ -102,7 +102,9 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report` and show its `dead_paths`; for
    older ones (`related: false`) that point at generated or external files, offer
    `docs_sync.allow_missing` globs, or `docs_sync.roots` when the docs cite paths relative to a
-   subdirectory. Write only what the user confirms.
+   subdirectory. Say that when more changed files than `docs_sync.coverage_hint` (default 10) have no
+   doc, the hook suggests `/cost-aware-orchestrator:docs-coverage` once per session. Write only what the
+   user confirms.
 
 8. **Git hygiene**: if the project is a git repository and `.gitignore` lacks them, offer
    to add `.claude/engine-state.json` and `.claude/orchestrator/`.

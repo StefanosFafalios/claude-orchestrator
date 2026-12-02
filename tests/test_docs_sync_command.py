@@ -97,3 +97,30 @@ def test_setup_scope_and_undo_cover_the_split():
     for folder in ("`docs/agents/`", "`.agents/`", "`.codex/`"):
         assert folder in scope, folder
     assert "git checkout -- <file> docs/agents .claude/rules && git clean -fd docs/agents .claude/rules" in text
+
+
+COVERAGE = ROOT / "commands" / "docs-coverage.md"
+
+
+def test_coverage_command_keeps_its_steps():
+    text = COVERAGE.read_text()
+    front = text.split("---\n", 2)[1]
+    assert "description:" in front and "allowed-tools:" in front and "argument-hint:" in front
+    for needle in ('scripts/docs_check.py" coverage', ".claude/orchestrator/docs-sync/coverage.json",
+                   "--role scout", "3 or more", "change-recipes.md", "candidates", "Nothing is written",
+                   "a row in an existing table", "Read when", "nested `AI_CONTEXT.md`", "--role docs",
+                   "--role implementation", "Written from", "## Doc ownership", "allow_missing", "Read:",
+                   "dead paths", "revert", "rejected", "/smart-task"):
+        assert needle in text, needle
+
+
+def test_smart_task_never_runs_the_audit():
+    assert "docs-coverage" not in (ROOT / "workflows" / "smart-task.js").read_text()
+
+
+def test_routines_and_release_recipe_suggest_the_audit():
+    for path in ("docs/AI_CONTEXT.md", "templates/AI_CONTEXT.md.template", "docs/agents/change-recipes.md",
+                 "README.md"):
+        assert "/cost-aware-orchestrator:docs-coverage" in (ROOT / path).read_text(), path
+    assert "coverage_hint" in (ROOT / "commands" / "setup.md").read_text()
+    assert "coverage_hint" in (ROOT / "README.md").read_text()

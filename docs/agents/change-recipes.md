@@ -98,7 +98,8 @@ Read: `docs/AI_CONTEXT.md` (Verification, Commits and pull requests)
 1. `.claude-plugin/plugin.json`: bump `version` for any user-visible change.
 2. `python3 scripts/docs_check.py report --since $(git merge-base HEAD origin/main)`: every doc the branch made
    stale.
-3. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
-4. Tests: `python3 -m pytest -q`.
-5. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-6. Commit the code and its docs together.
+3. Coverage: run `/cost-aware-orchestrator:docs-coverage` and handle the gaps it proposes.
+4. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
+5. Tests: `python3 -m pytest -q`.
+6. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
+7. Commit the code and its docs together.

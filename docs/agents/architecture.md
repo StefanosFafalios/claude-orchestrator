@@ -64,6 +64,13 @@ docs passes (`/smart-task`'s docs phase, the session's docs step and `/cost-awar
 write that report to a file and point `doc-updater` at it; `doc-updater` returns `verified` docs and the
 `user_docs` (README-type) it never edits.
 
+`scripts/docs_check.py coverage [--months N]` collects the coverage audit's evidence through
+`scripts/docs_coverage.py` into `.claude/orchestrator/docs-sync/coverage.json`: the base (the last commit
+older than the window, or the empty tree for a younger repository), the uncovered code since it, commits per
+directory, commit subjects, list candidates (env vars, CI jobs, compose services, `docs_sync.lists`) and new
+files beside `Written from` sources. `/cost-aware-orchestrator:docs-coverage` turns it into a gap table. The
+`Stop` hook adds one notice per session when the working tree's uncovered files pass `docs_sync.coverage_hint`.
+
 ## Project rules and shared agent files
 
 `scripts/doc_rules.py` matches path-scoped rules (`docs/agents/rules/*.md`, Claude Code's `paths:` frontmatter
