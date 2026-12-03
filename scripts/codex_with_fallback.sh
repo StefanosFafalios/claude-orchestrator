@@ -2,8 +2,9 @@
 # Run a task or handoff file through the local OpenAI Codex CLI.
 #
 # Usage: codex_with_fallback.sh <task-or-handoff-file>
-# Exit codes: 0 success, 42 usage limit (prints CODEX_USAGE_LIMIT), 44 engine unavailable: logged out or
-# the model is not supported for the account (prints CODEX_UNAVAILABLE logged_out|model_unsupported),
+# Exit codes: 0 success, 42 usage limit (prints CODEX_USAGE_LIMIT), 44 engine unavailable: logged out, the
+# model is not supported for the account, or the CLI cannot be launched
+# (prints CODEX_UNAVAILABLE logged_out|model_unsupported|launch_failed),
 # 1 other failure, 2 bad usage.
 # Env: CODEX_BIN (default: codex), CODEX_MODEL, CODEX_EFFORT (low|medium|high), CODEX_SEARCH (1 = --search), CODEX_LAST_MESSAGE (file for the final message),
 #      CODEX_SANDBOX (read-only|workspace-write; default read-only).
@@ -32,10 +33,17 @@ args+=(exec --sandbox "${CODEX_SANDBOX:-read-only}")
 [[ -n "${CODEX_MODEL:-}" ]] && args+=(--model "$CODEX_MODEL")
 [[ -n "${CODEX_EFFORT:-}" ]] && args+=(-c "model_reasoning_effort=\"$CODEX_EFFORT\"")
 [[ -n "${CODEX_LAST_MESSAGE:-}" ]] && args+=(-o "$CODEX_LAST_MESSAGE")  # exec option: the final message, untruncated
-args+=("$(cat "$1")")
+args+=(-)  # read the prompt from stdin: one argv string is capped at 128 KiB on Linux
 
-"${CODEX_BIN:-codex}" "${args[@]}" </dev/null >"$out_file" 2>"$err_file"
+"${CODEX_BIN:-codex}" "${args[@]}" <"$1" >"$out_file" 2>"$err_file"
 status=$?
+
+# 126/127: the shell could not run the CLI (not installed, not executable), so no retry will help.
+if [[ $status -eq 126 || $status -eq 127 ]]; then
+  echo "CODEX_UNAVAILABLE launch_failed"
+  cat "$err_file" >&2
+  exit 44
+fi
 
 is_limit() {
   local text="$1"

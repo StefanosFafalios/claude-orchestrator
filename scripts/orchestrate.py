@@ -195,7 +195,7 @@ def _limit(engine: str, code: int, log_dir: Path, task_id: str) -> str:
     if code == 44:
         lines = [ln for ln in _tail(log_dir / "out", 4000).splitlines() if ln.startswith("CODEX_UNAVAILABLE ")]
         cause = lines[-1].split()[1] if lines and len(lines[-1].split()) > 1 else ""
-        cause = cause if cause in ("logged_out", "model_unsupported") else "unavailable"  # the wrapper's contract only
+        cause = cause if cause in ("logged_out", "model_unsupported", "launch_failed") else "unavailable"  # the wrapper's contract only
         _state_cmd("mark-unavailable", "--engine", engine, "--message", f"{cause} during {task_id}")
         return f"{engine} unavailable ({cause})"
     _state_cmd("mark-limit", "--engine", engine, "--message", f"{engine} usage limit during {task_id}")
@@ -218,6 +218,9 @@ def _paused(log_dir: Path) -> dict:
             "resume": f"openrouter_run.py --resume {run}", "stop": f"openrouter_run.py --stop {run}"}
 
 
+UNTRACKED_BUDGET = 200_000  # bytes of untracked files inlined per review; caches and build output would swamp it
+
+
 def review_request(objective: str, role: str, files: list, tests_text: str, style_skipped: bool, config: dict,
                    root: Path) -> str:
     """The whole review in one request: instructions, then the diff minus ``paths.exclude`` plus untracked files."""
@@ -225,10 +228,23 @@ def review_request(objective: str, role: str, files: list, tests_text: str, styl
     diff = _git(root, "diff", "-U10", "HEAD", *specs)
     if diff.returncode != 0:  # no commits yet
         diff = _git(root, "diff", "-U10", *specs)
-    parts = [diff.stdout]
-    for name in _git(root, "ls-files", "--others", "--exclude-standard", "-z", *specs).stdout.split("\0"):
-        if name:
-            parts.append(_git(root, "diff", "--no-index", "--", "/dev/null", name).stdout)  # exits 1 on success
+    parts, budget, unshown = [diff.stdout], UNTRACKED_BUDGET, []
+    reported = {os.path.normpath(os.path.relpath(os.path.join(root, f), root)) for f in files}
+    names = [n for n in _git(root, "ls-files", "--others", "--exclude-standard", "-z", *specs).stdout.split("\0") if n]
+    for name in sorted(names, key=lambda n: n not in reported):  # reported files claim the budget first
+        try:
+            size = (root / name).lstat().st_size
+        except OSError:
+            size = budget + 1
+        if size > budget:
+            unshown.append(name)
+            continue
+        budget -= size
+        parts.append(_git(root, "diff", "--no-index", "--", "/dev/null", name).stdout)  # exits 1 on success
+    if unshown:
+        more = f", and {len(unshown) - 50} more" if len(unshown) > 50 else ""
+        parts.append("\nUntracked files not shown (over the size budget): "
+                     + ", ".join(json.dumps(n) for n in unshown[:50]) + more + "\n")
     categories = STYLE_CATEGORIES if role == "style_review" else (
         MAIN_CATEGORIES + ("\n" + STYLE_CATEGORIES if style_skipped else ""))
     return redact(f"""Objective: {objective}

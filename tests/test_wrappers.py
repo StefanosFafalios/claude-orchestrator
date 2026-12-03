@@ -13,16 +13,17 @@ def fake_cli(tmp_path, stdout="", stderr="", code=0):
     path = tmp_path / "fake-cli"
     (tmp_path / "out").write_text(stdout)
     (tmp_path / "err").write_text(stderr)
-    path.write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\ncat "{tmp_path}/out"\ncat "{tmp_path}/err" >&2\nexit {code}\n')
+    path.write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\ncat > "{tmp_path}/stdin"\ncat "{tmp_path}/out"\ncat "{tmp_path}/err" >&2\nexit {code}\n')
     path.chmod(0o755)
     return path
 
 
-def run(wrapper, tmp_path, env_var, **fake):
+def run(wrapper, tmp_path, env_var, prompt="do the thing", **fake):
     task = tmp_path / "task.md"
-    task.write_text("do the thing")
+    task.write_text(prompt)
     env = dict(os.environ, **{env_var: str(fake_cli(tmp_path, **fake))})
-    return subprocess.run(["bash", str(SCRIPTS / wrapper), str(task)], capture_output=True, text=True, env=env)
+    return subprocess.run(["bash", str(SCRIPTS / wrapper), str(task)], capture_output=True, text=True, env=env,
+                          stdin=subprocess.DEVNULL)
 
 
 WRAPPERS = [("claude_with_fallback.sh", "CLAUDE_BIN", "CLAUDE_USAGE_LIMIT"),
@@ -73,8 +74,25 @@ def test_codex_sandbox_and_model_flags(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_MODEL", "m1")
     run("codex_with_fallback.sh", tmp_path, "CODEX_BIN", stdout="ok")
     args = (tmp_path / "args").read_text()
-    assert "exec --sandbox workspace-write --model m1" in args
-    assert "do the thing" in args
+    assert "exec --sandbox workspace-write --model m1" in args and args.rstrip().endswith(" -")
+    assert (tmp_path / "stdin").read_text() == "do the thing"
+
+
+@pytest.mark.parametrize("wrapper, env_var, marker", WRAPPERS)
+def test_prompt_over_one_argument_limit_goes_through_stdin(tmp_path, wrapper, env_var, marker):
+    prompt = "x" * (200 * 1024)  # Linux caps a single argument at 128 KiB
+    r = run(wrapper, tmp_path, env_var, prompt=prompt, stdout="ok")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "stdin").read_text() == prompt and "xxxx" not in (tmp_path / "args").read_text()
+
+
+def test_codex_that_cannot_launch_is_unavailable(tmp_path):
+    task = tmp_path / "task.md"
+    task.write_text("do the thing")
+    env = dict(os.environ, CODEX_BIN=str(tmp_path / "missing-codex"))
+    r = subprocess.run(["bash", str(SCRIPTS / "codex_with_fallback.sh"), str(task)], capture_output=True, text=True,
+                       env=env, stdin=subprocess.DEVNULL)
+    assert r.returncode == 44 and r.stdout.strip() == "CODEX_UNAVAILABLE launch_failed"
 
 
 @pytest.mark.parametrize("wrapper", ["claude_with_fallback.sh", "codex_with_fallback.sh"])

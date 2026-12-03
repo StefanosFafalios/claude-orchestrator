@@ -244,6 +244,7 @@ def read_state_or_none(project):
     ("codex unavailable (logged_out) during t1", True),
     ("logged_out: Error: Not logged in", True),
     ("codex unavailable (model_unsupported) during t1", False),
+    ("launch_failed during t1", True),  # login status ran, so the CLI launches again
 ])
 def test_login_check_lifts_only_logout_marks(project, write_config, tmp_path, monkeypatch, message, cleared):
     write_config({})

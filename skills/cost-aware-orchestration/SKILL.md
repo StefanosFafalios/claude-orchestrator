@@ -100,7 +100,7 @@ Workflow:
    model in the route's row at least as capable as every implementer, never one of them.
    Claude reviews come back as the `reviewer` / `style-reviewer` agent call; Codex and OpenRouter
    reviews come back as `findings`. Trivial tasks get no review.
-13. The runner handles exit 42 (usage limit) and 44 (logged out, model unsupported) itself: it
+13. The runner handles exit 42 (usage limit) and 44 (logged out, model unsupported, CLI cannot launch) itself: it
     marks the engine, writes the handoff and re-routes once per engine (`fallback_events`).
     Exit 43 is `status: paused` (step 4). After a resumed run exits 0, finish the task: run the
     tests, the review (one `--implementation-model` per model that wrote code) and the docs

@@ -51,11 +51,11 @@ def repo(project, monkeypatch, tmp_path_factory):
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
     bin_dir = tmp_path_factory.mktemp("bin")
     codex = bin_dir / "codex"
-    codex.write_text('#!/bin/sh\nif [ "$FAKE_CODEX" = limit ]; then echo "You have hit your usage limit" >&2; exit 1; fi\n'
+    codex.write_text('#!/bin/sh\nprompt=$(cat)\nif [ "$FAKE_CODEX" = limit ]; then echo "You have hit your usage limit" >&2; exit 1; fi\n'
                      'if [ "$FAKE_CODEX" = logged_out ]; then echo "Error: not logged in" >&2; exit 1; fi\n'
                      'if [ "$FAKE_CODEX" = unsupported ]; then echo "The \'gpt-x\' model is not supported when using Codex '
                      'with a ChatGPT account." >&2; exit 1; fi\n'
-                     'case "$*" in *"Reply with only this JSON"*) out="${FAKE_REVIEW_OUT:-}"; '
+                     'case "$prompt" in *"Reply with only this JSON"*) out="${FAKE_REVIEW_OUT:-}"; '
                      '[ -n "$out" ] || out=\'{"findings": []}\'; printf \'%s\\n\' "$out"; exit 0;; esac\n'
                      'case "$*" in *"--sandbox read-only"*) [ "$FAKE_CODEX" = say ] || [ "$FAKE_CODEX" = big ] || '
                      '{ echo "codex read-only"; exit 0; };; esac\n'

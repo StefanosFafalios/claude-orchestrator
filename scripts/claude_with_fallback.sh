@@ -22,11 +22,12 @@ out_file=$(mktemp)
 err_file=$(mktemp)
 trap 'rm -f "$out_file" "$err_file"' EXIT
 
-args=(-p "$(cat "$1")" --output-format text --permission-mode "${CLAUDE_PERMISSION_MODE:-acceptEdits}")
+args=(-p --output-format text --permission-mode "${CLAUDE_PERMISSION_MODE:-acceptEdits}")
 [[ -n "${CLAUDE_MODEL:-}" ]] && args+=(--model "$CLAUDE_MODEL")
 [[ -n "${CLAUDE_EFFORT:-}" ]] && args+=(--effort "$CLAUDE_EFFORT")
 
-"${CLAUDE_BIN:-claude}" "${args[@]}" >"$out_file" 2>"$err_file"
+# The prompt goes on stdin: one argv string is capped at 128 KiB on Linux.
+"${CLAUDE_BIN:-claude}" "${args[@]}" <"$1" >"$out_file" 2>"$err_file"
 status=$?
 
 is_limit() {
