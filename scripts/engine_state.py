@@ -36,6 +36,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TASK_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{1,64}\Z")  # \Z: no trailing newline
 STATUSES = ("healthy", "near_limit", "limited", "unavailable")
 LOGGED_OUT_RE = re.compile(r"not logged in|log ?in required|logged_out", re.I)
+# Marks a working ``codex login status`` disproves: a logout, or a CLI that could not be launched.
+LIFTED_BY_LOGIN_RE = re.compile(LOGGED_OUT_RE.pattern + "|launch_failed", re.I)
 MAX_ERROR_CHARS = 500
 
 DEFAULT_ENGINE = {
@@ -337,7 +339,7 @@ def check_codex_login(state: dict, config: dict) -> bool:
             return False
         entry.update(status="unavailable", last_error="codex: not logged in (run codex login)", last_checked=now_iso())
         return True
-    if result.returncode == 0 and entry.get("status") == "unavailable" and LOGGED_OUT_RE.search(entry.get("last_error") or ""):
+    if result.returncode == 0 and entry.get("status") == "unavailable" and LIFTED_BY_LOGIN_RE.search(entry.get("last_error") or ""):
         entry.update(status="healthy", last_error=None, last_checked=now_iso())
         return True
     return False

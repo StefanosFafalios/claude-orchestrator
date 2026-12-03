@@ -274,6 +274,35 @@ def test_review_request_excludes_paths_and_includes_untracked(repo, write_config
     assert "correctness" in text and "standards" not in text and '{"findings"' in text
 
 
+
+def test_review_request_lists_untracked_files_over_the_budget(repo, write_config, monkeypatch):
+    import engine_state
+    monkeypatch.setattr(orchestrate, "UNTRACKED_BUDGET", 20)
+    (repo / "a_cache.txt").write_text("CACHE_CONTENT = 1\n")
+    (repo / "z_new.py").write_text("NEW_CONTENT = 1\n")
+    text = orchestrate.review_request("add x", "review", ["./z_new.py"], "", False, engine_state.load_config(), repo)
+    assert "NEW_CONTENT" in text and "CACHE_CONTENT" not in text  # reported files claim the budget first
+    assert 'Untracked files not shown (over the size budget): "a_cache.txt"' in text
+
+
+def test_review_request_caps_the_list_of_unshown_files(repo, write_config, monkeypatch):
+    import engine_state
+    monkeypatch.setattr(orchestrate, "UNTRACKED_BUDGET", 0)
+    for i in range(55):
+        (repo / f"cache{i:02}.txt").write_text("x\n")
+    text = orchestrate.review_request("add x", "review", [], "", False, engine_state.load_config(), repo)
+    assert '"cache49.txt"' in text and "cache50" not in text and "and 5 more" in text
+
+
+def test_codex_launch_failure_cause_is_kept(repo, write_config, monkeypatch, tmp_path):
+    write_config(CODEX_THEN_CLAUDE)
+    fake = tmp_path / "codex44.sh"
+    fake.write_text("#!/bin/sh\necho 'CODEX_UNAVAILABLE launch_failed'\nexit 44\n")
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
+    out = step(repo, "--no-tests")
+    assert out["fallback_events"][0]["reason"] == "codex unavailable (launch_failed)"
+
 def test_style_review_asks_only_style_categories(repo, write_config):
     import engine_state
     text = orchestrate.review_request("add x", "style_review", [], "", False, engine_state.load_config(), repo)
