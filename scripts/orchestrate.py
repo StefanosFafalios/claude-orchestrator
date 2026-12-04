@@ -218,12 +218,13 @@ def _paused(log_dir: Path) -> dict:
             "resume": f"openrouter_run.py --resume {run}", "stop": f"openrouter_run.py --stop {run}"}
 
 
-UNTRACKED_BUDGET = 200_000  # bytes of untracked files inlined per review; caches and build output would swamp it
+UNTRACKED_BUDGET = 200_000  # bytes of reported untracked files inlined per review
 
 
 def review_request(objective: str, role: str, files: list, tests_text: str, style_skipped: bool, config: dict,
                    root: Path) -> str:
-    """The whole review in one request: instructions, then the diff minus ``paths.exclude`` plus untracked files."""
+    """The whole review in one request: instructions, then the diff minus ``paths.exclude`` plus the untracked
+    files reported changed; other untracked files (scratch, caches) are named, never inlined."""
     specs = ["--", "."] + [f":(exclude){p}" for p in config.get("paths", {}).get("exclude", [])] + [":(exclude).claude"]
     diff = _git(root, "diff", "-U10", "HEAD", *specs)
     if diff.returncode != 0:  # no commits yet
@@ -231,7 +232,10 @@ def review_request(objective: str, role: str, files: list, tests_text: str, styl
     parts, budget, unshown = [diff.stdout], UNTRACKED_BUDGET, []
     reported = {os.path.normpath(os.path.relpath(os.path.join(root, f), root)) for f in files}
     names = [n for n in _git(root, "ls-files", "--others", "--exclude-standard", "-z", *specs).stdout.split("\0") if n]
-    for name in sorted(names, key=lambda n: n not in reported):  # reported files claim the budget first
+    for name in names:
+        if name not in reported:
+            unshown.append(name)
+            continue
         try:
             size = (root / name).lstat().st_size
         except OSError:
@@ -241,10 +245,9 @@ def review_request(objective: str, role: str, files: list, tests_text: str, styl
             continue
         budget -= size
         parts.append(_git(root, "diff", "--no-index", "--", "/dev/null", name).stdout)  # exits 1 on success
-    if unshown:
-        more = f", and {len(unshown) - 50} more" if len(unshown) > 50 else ""
-        parts.append("\nUntracked files not shown (over the size budget): "
-                     + ", ".join(json.dumps(n) for n in unshown[:50]) + more + "\n")
+    more = f", and {len(unshown) - 50} more" if len(unshown) > 50 else ""
+    unshown_note = ("\nUntracked files not shown (not reported changed, or over the size budget): "
+                    + ", ".join(json.dumps(n) for n in unshown[:50]) + more + "\n") if unshown else ""
     categories = STYLE_CATEGORIES if role == "style_review" else (
         MAIN_CATEGORIES + ("\n" + STYLE_CATEGORIES if style_skipped else ""))
     return redact(f"""Objective: {objective}
@@ -260,7 +263,7 @@ Reply with only this JSON: {FINDINGS_FORMAT}
 <diff>
 {"".join(parts).strip() or "(no changes)"}
 </diff>
-""" + _rules_tail(root, files + write_handoff.changed_names(root)))
+{unshown_note}""" + _rules_tail(root, files + write_handoff.changed_names(root)))
 
 
 def _rules_tail(root: Path, files: list) -> str:

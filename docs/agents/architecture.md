@@ -37,8 +37,8 @@ implementation rows.
 ## Step runner and plans
 
 `scripts/orchestrate.py` is the step runner: `step` routes one role and runs it on Codex or OpenRouter through
-the wrappers (fallback on 42/44 with a handoff, 43 returned as `paused`, reviews built and parsed in-process: the diff plus untracked files up to a 200 KB budget, reported files
-first, the rest listed by name;
+the wrappers (fallback on 42/44 with a handoff, 43 returned as `paused`, reviews built and parsed in-process: the diff plus the untracked files reported changed, up to a 200 KB
+budget; other untracked files are listed by name only;
 implementation followed by the tests and one fix pass), or returns the Claude agent call; full output stays in
 `.claude/orchestrator/runs/<task-id>/<NN>-<role>/` and stdout is one JSON object of at most 2,000 characters.
 `workflows/smart-task.js` calls it for every non-Claude step. `files_changed` comes from content hashes taken
