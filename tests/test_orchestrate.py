@@ -108,11 +108,20 @@ def test_codex_limit_marks_it_and_hands_to_claude(repo, write_config, monkeypatc
     assert load_state()["codex"]["status"] == "limited" and out["handoff"] in out["prompt"]
 
 
-def test_codex_unsupported_marks_unavailable(repo, write_config, monkeypatch):
+def test_codex_unsupported_marks_only_the_model(repo, write_config, monkeypatch):
     write_config(CODEX_THEN_CLAUDE)
     monkeypatch.setenv("FAKE_CODEX", "unsupported")
     out = step(repo, "--no-tests")
-    assert out["status"] == "agent" and out["fallback_events"][0]["reason"] == "codex unavailable (model_unsupported)"
+    assert out["status"] == "agent" and out["fallback_events"][0]["reason"] == "codex model gpt-6.1-terra unsupported"
+    codex = load_state()["codex"]
+    assert codex["status"] != "unavailable" and "gpt-6.1-terra" in codex["unsupported_models"]
+
+
+def test_codex_logged_out_marks_unavailable(repo, write_config, monkeypatch):
+    write_config(CODEX_THEN_CLAUDE)
+    monkeypatch.setenv("FAKE_CODEX", "logged_out")
+    out = step(repo, "--no-tests")
+    assert out["fallback_events"][0]["reason"] == "codex unavailable (logged_out)"
     assert load_state()["codex"]["status"] == "unavailable"
 
 

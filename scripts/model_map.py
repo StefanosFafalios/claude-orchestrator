@@ -131,6 +131,20 @@ def canonical(config: dict, engine: str, name: str) -> str | None:
     return None
 
 
+def _unsupported(name: str, available: set[str] | None) -> bool:
+    """Whether Codex rejected the model and its cache has not been refetched with the model listed since."""
+    import engine_state
+    import usage_sources
+    try:
+        stored = engine_state.load_state()["codex"].get("unsupported_models", {})
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(stored, dict) or name not in stored:
+        return False
+    fetched = usage_sources.codex_models_fetched_at()
+    return not (available is not None and name in available and fetched is not None and fetched != stored[name])
+
+
 def engine_name(config: dict, model_id: str, engine: str) -> str:
     """The engine's name for the model, or ``""`` when not offered or not available."""
     name = config["models"].get(model_id, {}).get("engines", {}).get(engine, "")
@@ -138,6 +152,8 @@ def engine_name(config: dict, model_id: str, engine: str) -> str:
         import usage_sources  # lazy: keeps this module importable without the usage readers
         available = usage_sources.codex_models()
         if available is not None and name not in available:
+            return ""
+        if _unsupported(name, available):
             return ""
     if name and engine == "openrouter":
         import usage_sources

@@ -832,16 +832,17 @@ def test_main_review_on_openrouter_is_one_call(repo, write_config, monkeypatch, 
     assert [c["model"] for c in chats] == ["vendor/strong"] and not repo.joinpath(*RUNS).exists()
 
 
-def test_unsupported_codex_model_marks_it_unavailable_and_hands_off(repo, monkeypatch):
+def test_unsupported_codex_model_marks_only_the_model_and_hands_off(repo, monkeypatch):
     monkeypatch.setenv("FAKE_CODEX", "unsupported")
     set_state(repo, claude="near_limit")
     out = run(repo, {"task": "add unit tests for parser", "agents": {"implement:claude": DONE, "review:claude": NO_FINDINGS}})
     result = out["result"]
     event = result["fallback_events"][0]
-    assert (event["from"], event["to"], event["reason"]) == ("codex", "claude", "codex unavailable (model_unsupported)")
+    assert (event["from"], event["to"]) == ("codex", "claude")
+    assert event["reason"].startswith("codex model ") and event["reason"].endswith(" unsupported")
     assert result["implementation_engine"] == "claude"
     codex = state(repo)["codex"]
-    assert codex["status"] == "unavailable" and "model_unsupported" in codex["last_error"]
+    assert codex["status"] != "unavailable" and codex["unsupported_models"]
 
 
 def test_unavailable_codex_review_falls_back_and_is_marked(repo, monkeypatch):
