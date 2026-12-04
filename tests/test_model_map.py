@@ -3,7 +3,7 @@ import json
 import pytest
 from conftest import TEMPLATE
 
-from engine_state import ConfigError, load_config
+from engine_state import ConfigError, load_config, main
 from model_map import UNUSED, canonical, engine_name, row, validate
 from test_route_engine import write_models
 
@@ -29,6 +29,21 @@ def test_codex_name_respects_models_cache(config, usage_files):
     assert engine_name(config, "gpt-6-luna", "codex") == "gpt-6-luna"
     assert engine_name(config, "gpt-6.1-sol", "codex") == ""
     assert engine_name(config, "sonnet", "codex") == ""
+
+
+def test_unsupported_model_is_skipped_until_the_cache_is_refetched(config, usage_files):
+    cache = usage_files / "codex" / "models_cache.json"
+
+    def fetch(stamp):
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_text(json.dumps({"fetched_at": stamp, "models": [{"slug": "gpt-6-luna"}, {"slug": "gpt-6.1-sol"}]}))
+
+    fetch("t1")
+    main(["mark-model-unsupported", "--engine", "codex", "--model", "gpt-6-luna"])
+    assert engine_name(config, "gpt-6-luna", "codex") == ""
+    assert engine_name(config, "gpt-6.1-sol", "codex") == "gpt-6.1-sol"
+    fetch("t2")
+    assert engine_name(config, "gpt-6-luna", "codex") == "gpt-6-luna"
 
 
 def test_unknown_model_in_routing_is_config_error(write_config):

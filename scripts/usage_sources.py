@@ -43,6 +43,16 @@ def codex_models() -> set[str] | None:
             if isinstance(model, dict) and isinstance(model.get("slug"), str)}
 
 
+def codex_models_fetched_at() -> str | None:
+    """``fetched_at`` of Codex's local model cache, or ``None`` when absent."""
+    try:
+        data = json.loads((codex_home() / "models_cache.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    value = data.get("fetched_at") if isinstance(data, dict) else None
+    return value if isinstance(value, str) else None
+
+
 def openrouter_models() -> set[str] | None:
     """Model ids from the OpenRouter models cache, or ``None`` when absent."""
     import openrouter_budget

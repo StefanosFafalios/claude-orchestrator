@@ -190,12 +190,15 @@ def _state_cmd(*argv: str) -> None:
             raise RuntimeError(f"engine_state.py {argv[0]} failed")
 
 
-def _limit(engine: str, code: int, log_dir: Path, task_id: str) -> str:
-    """Mark an engine limited (42) or unavailable (44) and return the fallback reason."""
+def _limit(engine: str, code: int, log_dir: Path, task_id: str, model: str = "") -> str:
+    """Mark an engine limited (42) or unavailable (44), or just the model when it is unsupported, and return the fallback reason."""
     if code == 44:
         lines = [ln for ln in _tail(log_dir / "out", 4000).splitlines() if ln.startswith("CODEX_UNAVAILABLE ")]
         cause = lines[-1].split()[1] if lines and len(lines[-1].split()) > 1 else ""
         cause = cause if cause in ("logged_out", "model_unsupported", "launch_failed") else "unavailable"  # the wrapper's contract only
+        if cause == "model_unsupported":
+            _state_cmd("mark-model-unsupported", "--engine", engine, "--model", model)
+            return f"{engine} model {model} unsupported"
         _state_cmd("mark-unavailable", "--engine", engine, "--message", f"{cause} during {task_id}")
         return f"{engine} unavailable ({cause})"
     _state_cmd("mark-limit", "--engine", engine, "--message", f"{engine} usage limit during {task_id}")
@@ -317,7 +320,7 @@ def _fix_pass(args: argparse.Namespace, config: dict, routed: dict, result: dict
         code, _ = run_wrapper(routed["engine"], routed, handoff, "workspace-write", fix_dir, {})
         result["files_changed"] = changed_files(before, snapshot(project_dir()))
         if code in (42, 44):
-            reason = _limit(routed["engine"], code, fix_dir, args.task_id)
+            reason = _limit(routed["engine"], code, fix_dir, args.task_id, routed["model"])
             result["fallback_events"].append({"from": routed["engine"], "to": None, "reason": f"{reason} during fix",
                                                "model": routed["model"]})
         elif code == 43:
@@ -406,7 +409,7 @@ def step(args: argparse.Namespace) -> dict:
                                    log_dir, env, argv)
         result["files_changed"] = changed_files(before, snapshot(root))
         if code in (42, 44):
-            events.append({"from": engine, "to": None, "reason": _limit(engine, code, log_dir, args.task_id),
+            events.append({"from": engine, "to": None, "reason": _limit(engine, code, log_dir, args.task_id, routed["model"]),
                            "model": routed["model"]})
             tried.append(engine)
             if args.role == "implementation":

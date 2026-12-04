@@ -322,6 +322,12 @@ def cmd_mark_unavailable(state: dict, args: argparse.Namespace) -> None:
                               last_checked=now_iso())
 
 
+def cmd_mark_model_unsupported(state: dict, args: argparse.Namespace) -> None:
+    """One model the account rejects: routing skips it until the model cache is refetched and lists it again."""
+    import usage_sources  # lazy: keeps this module importable without the usage readers
+    state[args.engine].setdefault("unsupported_models", {})[args.model] = usage_sources.codex_models_fetched_at()
+
+
 def check_codex_login(state: dict, config: dict) -> bool:
     """Mark Codex unavailable when ``codex login status`` says logged out, and lift a login-caused mark
     when it says logged in. Commands only: hooks must never call codex. Returns whether state changed."""
@@ -434,6 +440,10 @@ def build_parser() -> argparse.ArgumentParser:
     unavailable_p.add_argument("--engine", choices=ENGINES, required=True)
     unavailable_p.add_argument("--message", default="engine unavailable")
 
+    unsupported_p = sub.add_parser("mark-model-unsupported", help="mark one model the account rejects, not the engine")
+    unsupported_p.add_argument("--engine", choices=("codex",), required=True)
+    unsupported_p.add_argument("--model", required=True)
+
     result_p = sub.add_parser("record-result", help="record a task outcome for an engine")
     result_p.add_argument("--engine", choices=ENGINES, required=True)
     result_p.add_argument("--task-id", required=True)
@@ -498,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd_mark_limit(state, args)
         elif args.command == "mark-unavailable":
             cmd_mark_unavailable(state, args)
+        elif args.command == "mark-model-unsupported":
+            cmd_mark_model_unsupported(state, args)
         elif args.command == "record-result":
             cmd_record_result(state, args)
         elif args.command == "set-effort":

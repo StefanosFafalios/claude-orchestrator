@@ -208,6 +208,15 @@ def test_unavailable_lasts_until_success_or_reset(project, write_config):
     assert read_state(project)["codex"]["status"] == "healthy"
 
 
+def test_mark_model_unsupported_keeps_status_and_records_fetch(project, write_config, usage_files):
+    write_config({})
+    (usage_files / "codex").mkdir()
+    (usage_files / "codex" / "models_cache.json").write_text(json.dumps({"fetched_at": "t1", "models": []}))
+    assert main(["mark-model-unsupported", "--engine", "codex", "--model", "gpt-x"]) == 0
+    codex = read_state(project)["codex"]
+    assert codex["status"] == "healthy" and codex["unsupported_models"] == {"gpt-x": "t1"}
+
+
 def test_observed_quota_never_clears_unavailable(project, write_config):
     write_config({})
     state = load_state()
