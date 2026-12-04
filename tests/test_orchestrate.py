@@ -275,14 +275,35 @@ def test_review_request_excludes_paths_and_includes_untracked(repo, write_config
 
 
 
-def test_review_request_lists_untracked_files_over_the_budget(repo, write_config, monkeypatch):
+def test_review_request_inlines_only_reported_untracked_files(repo, write_config):
     import engine_state
-    monkeypatch.setattr(orchestrate, "UNTRACKED_BUDGET", 20)
-    (repo / "a_cache.txt").write_text("CACHE_CONTENT = 1\n")
+    (repo / "a_scratch.py").write_text("SCRATCH_CONTENT = 1\n")
     (repo / "z_new.py").write_text("NEW_CONTENT = 1\n")
     text = orchestrate.review_request("add x", "review", ["./z_new.py"], "", False, engine_state.load_config(), repo)
-    assert "NEW_CONTENT" in text and "CACHE_CONTENT" not in text  # reported files claim the budget first
-    assert 'Untracked files not shown (over the size budget): "a_cache.txt"' in text
+    assert "NEW_CONTENT" in text and "SCRATCH_CONTENT" not in text
+    assert 'Untracked files not shown (not reported changed, or over the size budget): "a_scratch.py"' in text
+    assert text.index("a_scratch.py") > text.index("</diff>")
+    alone = orchestrate.review_request("style", "style_review", [], "", False, engine_state.load_config(), repo)
+    assert "<diff>\n(no changes)\n</diff>" in alone and "NEW_CONTENT" not in alone
+
+
+def test_review_request_lists_reported_untracked_files_over_the_budget(repo, write_config, monkeypatch):
+    import engine_state
+    monkeypatch.setattr(orchestrate, "UNTRACKED_BUDGET", 20)
+    (repo / "a.py").write_text("A_CONTENT = 1\n")
+    (repo / "b.py").write_text("B_CONTENT = 1\n")
+    text = orchestrate.review_request("add x", "review", ["a.py", "b.py"], "", False, engine_state.load_config(), repo)
+    assert "A_CONTENT" in text and "B_CONTENT" not in text  # git lists names sorted; a.py spends the budget
+    assert text.index('"b.py"') > text.index("</diff>")
+
+
+def test_review_request_matches_absolute_reported_paths_in_subdirectories(repo, write_config):
+    import engine_state
+    (repo / "sub").mkdir()
+    (repo / "sub" / "n.py").write_text("SUB_CONTENT = 1\n")
+    text = orchestrate.review_request("add x", "review", [str(repo / "sub" / "n.py")], "", False,
+                                      engine_state.load_config(), repo)
+    assert "SUB_CONTENT" in text
 
 
 def test_review_request_caps_the_list_of_unshown_files(repo, write_config, monkeypatch):
