@@ -60,8 +60,10 @@ docs that name or own a changed code file (`## Doc ownership` tables, `Written f
 changed code no doc covers. The `Stop` hook `hooks/scripts/docs_sync_stop.py` runs it after every turn
 (`docs_sync.stop_hook`: `block` by default, `report`, `off`): a dead path this change caused blocks up to
 three times, each doc to review once per session (more than one doc or a fix that needs reading goes to
-`doc-updater`; only a one-line fix already in context stays inline); its state lives in `.claude/orchestrator/docs-sync/`. It
-sees only the working tree, so after a merge, pull or rebase run `docs_check.py report --since ORIG_HEAD`. The
+`doc-updater`; only a one-line fix already in context stays inline); its state lives in `.claude/orchestrator/docs-sync/`. The
+`UserPromptSubmit` hook records `HEAD` per session, so the check also sees commits made during the turn (`--since` that
+ref while it is still an ancestor of `HEAD`), including commits a merge or pull brought in; a rebase rewrites that
+ref, so the check falls back to the working tree and you run `docs_check.py report --since ORIG_HEAD`. The
 docs passes (`/smart-task`'s docs phase, the session's docs step and `/cost-aware-orchestrator:docs-sync`)
 write that report to a file and point `doc-updater` at it; `doc-updater` returns `verified` docs and the
 `user_docs` (README-type) it never edits.

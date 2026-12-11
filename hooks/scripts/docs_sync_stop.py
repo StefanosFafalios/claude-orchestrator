@@ -5,7 +5,9 @@ Runs ``docs_check.check`` on the working tree. In ``block`` mode (the default) a
 path blocks the stop up to three times per session, then stays silent; each doc to review blocks
 once per session; older dead paths in untouched docs get one notice. More changed files than
 ``docs_sync.coverage_hint`` that no doc covers get one notice suggesting the coverage audit; it never
-blocks. ``report`` mode only prints notices. Session state lives in ``.claude/orchestrator/docs-sync/<session_id>.json``. No git, no
+blocks. ``report`` mode only prints notices. The UserPromptSubmit hook records ``HEAD`` per session
+(``record_turn_start``); when it is still an ancestor of ``HEAD`` the check runs ``--since`` it, so commits made during
+the turn count too. Session state lives in ``.claude/orchestrator/docs-sync/<session_id>.json``. No git, no
 instruction docs, ``stop_hook: off`` or ``automatic: false``: silent. Any error: a one-line notice.
 """
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -24,6 +27,7 @@ import docs_check  # noqa: E402
 from engine_state import load_config  # noqa: E402
 
 PLUGIN = "cost-aware-orchestrator"
+REF = re.compile(r"[0-9a-f]{40,64}")
 SAFE_SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MAX_DEAD_BLOCKS = 3
 MAX_LINES = 20
@@ -50,7 +54,8 @@ def _lines(entries: list) -> str:
 def _normal(state: dict) -> dict:
     return {"seen_docs": list(state.get("seen_docs", [])), "dead": dict(state.get("dead", {})),
             "dead_noticed": bool(state.get("dead_noticed")), "mirrors_seen": list(state.get("mirrors_seen", [])),
-            "coverage_noticed": bool(state.get("coverage_noticed"))}
+            "coverage_noticed": bool(state.get("coverage_noticed")),
+            "turn_start": str(state.get("turn_start") or "")}
 
 
 def decide(result: dict, state: dict, mode: str, coverage_hint: int = 10) -> tuple:
@@ -121,6 +126,38 @@ def _save(directory: Path, session: str, state: dict) -> None:
             old.unlink()
 
 
+def record_turn_start(root: Path, session: str) -> None:
+    """UserPromptSubmit: remember ``HEAD`` so the Stop check sees commits made this turn; silent on any failure."""
+    if not SAFE_SESSION.fullmatch(session):
+        return
+    try:
+        config = load_config(root)
+        if docs_check.settings(config)["stop_hook"] == "off" or config.get("automatic") is False:
+            return
+        # An unborn HEAD fails rev-parse and records nothing; the short timeout keeps the prompt fast.
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, timeout=5,
+                              check=True).stdout.strip()
+        directory = root / ".claude" / "orchestrator" / "docs-sync"
+        try:
+            state = json.loads((directory / f"{session}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        if state.get("turn_start") != head:
+            _save(directory, session, {**_normal(state), "turn_start": head})
+    except Exception:  # noqa: BLE001 - recording is best effort; the Stop check falls back to the working tree
+        pass
+
+
+def _since(root: Path, ref: str) -> str:
+    """``ref`` when it is an ancestor of ``HEAD`` (not rewritten away), else ``HEAD``."""
+    try:
+        if REF.fullmatch(ref) and docs_check._run_git(root, "merge-base", "--is-ancestor", ref, "HEAD").returncode == 0:
+            return ref
+    except (docs_check.GitError, subprocess.TimeoutExpired):  # no git: check() reports that itself
+        pass
+    return "HEAD"
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
@@ -133,9 +170,6 @@ def main() -> int:
         mode = opts["stop_hook"]
         if mode == "off" or config.get("automatic") is False:
             return 0
-        result = docs_check.check(root, config=config)
-        if result.get("skipped") or not result["doc_count"]:
-            return 0
         session = str(payload.get("session_id") or "")
         directory = root / ".claude" / "orchestrator" / "docs-sync"
         state: dict = {"dead_noticed": True, "coverage_noticed": True}  # no state: a one-time notice would repeat
@@ -146,6 +180,9 @@ def main() -> int:
                 state = {}
         else:
             mode = "report"  # no state to count blocks with: never block
+        result = docs_check.check(root, base=_since(root, str(state.get("turn_start") or "")), config=config)
+        if result.get("skipped") or not result["doc_count"]:
+            return 0
         out, new_state = decide(result, state, mode, opts["coverage_hint"])
         if SAFE_SESSION.fullmatch(session) and new_state != _normal(state):
             _save(directory, session, new_state)
