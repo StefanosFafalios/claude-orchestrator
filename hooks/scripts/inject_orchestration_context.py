@@ -241,6 +241,12 @@ def main() -> int:
     if prompt.lstrip().startswith(SYSTEM_PROMPT_PREFIXES):
         return 0  # Subagent hand-backs and task notifications are not new user tasks.
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd())
+    try:
+        from docs_sync_stop import record_turn_start  # lazy: a broken docs hook must not fail the prompt
+
+        record_turn_start(root, str(payload.get("session_id") or ""))
+    except Exception:  # noqa: BLE001
+        pass
     context = build_context(root, prompt, payload.get("session_id") or "", str(payload.get("permission_mode") or ""))
     output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}}
     print(json.dumps(output))

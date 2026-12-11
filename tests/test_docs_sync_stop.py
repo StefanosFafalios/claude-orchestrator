@@ -252,3 +252,82 @@ def test_older_dead_paths_notice_needs_a_session(git_repo):  # noqa: F811
     commit(git_repo, {"AGENTS.md": "See `scripts/gone.py`.\n"})
     assert "older dead path" in (hook(git_repo, {"session_id": "s1"}) or {}).get("systemMessage", "")
     assert hook(git_repo, {}) is None
+
+
+def prompt(project, session="s1"):
+    out = subprocess.run([sys.executable, str(ROOT / "hooks" / "scripts" / "inject_orchestration_context.py")],
+                   input=json.dumps({"session_id": session, "prompt": "hi"}), capture_output=True, text=True, check=True,
+                   timeout=20, env={"CLAUDE_PROJECT_DIR": str(project), "PATH": "/usr/bin:/bin",
+                                    **{k: os.environ[k] for k in FORWARDED if k in os.environ}})
+    return out.stdout
+
+
+def test_commit_during_the_turn_blocks_once(git_repo):  # noqa: F811
+    commit(git_repo, {"scripts/a.py": "x = 1\n", "AGENTS.md": "See `scripts/a.py`.\n"})
+    prompt(git_repo)
+    commit(git_repo, {"scripts/a.py": "x = 2\n"})  # clean tree: HEAD alone would see nothing
+    out = hook(git_repo, {"session_id": "s1"})
+    assert out["decision"] == "block" and "AGENTS.md" in out["reason"]
+    assert hook(git_repo, {"session_id": "s1"}) is None
+
+
+def test_commits_past_coverage_hint_get_the_notice(git_repo):  # noqa: F811
+    commit(git_repo, {"AGENTS.md": "docs\n", "scripts/a.py": "x = 1\n"})
+    write(git_repo, {".claude/orchestrator.config.json": json.dumps({"docs_sync": {"coverage_hint": 2}})})
+    prompt(git_repo)
+    commit(git_repo, {f"pkg/m{i}.py": "x = 1\n" for i in range(3)})
+    out = hook(git_repo, {"session_id": "s1"})
+    assert "3 changed files no doc covers" in out["systemMessage"]
+
+
+def test_no_new_commits_behaves_as_today(git_repo):  # noqa: F811
+    stale(git_repo)
+    prompt(git_repo)
+    assert hook(git_repo, {"session_id": "s1"})["decision"] == "block"
+
+
+def test_rewritten_ref_falls_back_to_the_working_tree(git_repo):  # noqa: F811
+    stale(git_repo)
+    state = git_repo / ".claude/orchestrator/docs-sync"
+    state.mkdir(parents=True)
+    (state / "s1.json").write_text(json.dumps({"turn_start": "0" * 40}), encoding="utf-8")
+    assert hook(git_repo, {"session_id": "s1"})["decision"] == "block"
+
+
+def test_second_prompt_keeps_session_state(git_repo):  # noqa: F811
+    stale(git_repo)
+    prompt(git_repo)
+    assert hook(git_repo, {"session_id": "s1"})["decision"] == "block"
+    prompt(git_repo)
+    state = json.loads((git_repo / ".claude/orchestrator/docs-sync/s1.json").read_text(encoding="utf-8"))
+    assert state["seen_docs"] == ["AGENTS.md"] and state["turn_start"]
+    assert hook(git_repo, {"session_id": "s1"}) is None
+
+
+def test_merge_during_the_turn_is_checked(git_repo):  # noqa: F811
+    commit(git_repo, {"scripts/a.py": "x = 1\n", "AGENTS.md": "See `scripts/a.py`.\n"})
+    branch = subprocess.run(["git", "branch", "--show-current"], cwd=git_repo, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=git_repo, check=True)
+    commit(git_repo, {"scripts/a.py": "x = 2\n"})
+    subprocess.run(["git", "checkout", "-q", branch], cwd=git_repo, check=True)
+    commit(git_repo, {"other.txt": "o\n"})
+    prompt(git_repo)
+    subprocess.run(["git", "merge", "-q", "--no-ff", "-m", "m", "side"], cwd=git_repo, check=True)
+    assert hook(git_repo, {"session_id": "s1"})["decision"] == "block"
+
+
+def test_invalid_ref_falls_back(git_repo):  # noqa: F811
+    stale(git_repo)
+    state = git_repo / ".claude/orchestrator/docs-sync"
+    state.mkdir(parents=True)
+    (state / "s1.json").write_text(json.dumps({"turn_start": "--bogus"}), encoding="utf-8")
+    assert hook(git_repo, {"session_id": "s1"})["decision"] == "block"
+
+
+def test_no_recorded_ref_and_no_git_do_not_error(git_repo, tmp_path_factory):  # noqa: F811
+    commit(git_repo, {"scripts/a.py": "x = 1\n", "AGENTS.md": "See `scripts/a.py`.\n"})
+    commit(git_repo, {"scripts/a.py": "x = 2\n"})
+    assert hook(git_repo, {"session_id": "s1"}) is None
+    bare = tmp_path_factory.mktemp("nogit")
+    assert "ORCHESTRATION POLICY" in prompt(bare)
+    assert not (bare / ".claude/orchestrator/docs-sync").exists()

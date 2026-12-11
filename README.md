@@ -267,7 +267,7 @@ fix if not. It never touches the README, other docs, code or config (it lists RE
 that may need you as `user_docs`), and never commits.
 
 **Docs sync check.** A `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
-the working tree with the last commit and blocks the turn when the change left an instruction
+the working tree with the commit the prompt started from (the last commit if none was recorded) and blocks the turn when the change left an instruction
 doc stale: a doc citing a path this change removed (up to three times, then it hands over to
 you), or a doc that names or owns a changed file (once per doc per session; the message sends more than one doc,
 or a fix that needs reading, to the cheap `doc-updater` and keeps only a one-line fix inline). Older dead paths
