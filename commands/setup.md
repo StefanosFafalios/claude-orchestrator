@@ -113,6 +113,12 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
       `matches: false`, show the mismatch and repeat step 3. Then run `... openrouter_budget.py refresh`.
    7. On yes, write `engines.openrouter: true` and `openrouter.budget` (`yearly_usd`,
       `monthly_usd`, `weekly_usd`, `daily_usd`) into the project config.
+   8. Optional account credits: ask whether to read the account balance too. On yes, ask for the path
+      to a read-only management key file (a key from the OpenRouter account settings; its first line
+      that is not blank or a `#` comment is the key). Never open, print or copy the file: check only
+      with `[ -r "<path>" ]`, then write `openrouter.management_key_file` (keep `~` as typed) into the
+      project config. Run `... openrouter_budget.py refresh` and show the credits line it caches, or the
+      `credits_error` if any. Skip on no; without the file nothing changes.
 
 7. **Docs sync**: in a git repository, say that the docs sync Stop hook is on: after each turn
    it blocks once per stale instruction doc, and up to three times for a dead path the change

@@ -26,6 +26,7 @@ def usage_files(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("ORCHESTRATOR_OPENROUTER_MODELS_FILE", str(base / "openrouter-models.json"))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_BASE", raising=False)
+    monkeypatch.delenv("OPENROUTER_MANAGEMENT_KEY_FILE", raising=False)
     # Tests pin model ids and scores: run them on a frozen map, not the shipped (re-seeded) one.
     config = json.loads(TEMPLATE.read_text())
     config.update(json.loads((ROOT / "tests" / "capability_map.json").read_text()))
@@ -87,6 +88,9 @@ class FakeOpenRouter:
         self.key_data = {"usage_daily": 0, "usage_weekly": 0, "usage_monthly": 0,
                          "limit": None, "limit_remaining": None, "limit_reset": None}
         self.models = []
+        self.credits_data = {"total_credits": 100.0, "total_usage": 23.38}
+        self.credits_status = 200  # set to 429 to simulate rate limiting
+        self.management_key = "sk-or-v1-mgmt-secret"  # /credits accepts only this key
         self.chat_status = 200
         self.chat_body = self.answer('{"route": "standard", "reason": "fake"}')
         self.chat_delay = 0
@@ -110,6 +114,12 @@ class FakeOpenRouter:
                     return self._send(200, {"data": outer.key_data})
                 if self.path == "/models":
                     return self._send(200, {"data": outer.models})
+                if self.path == "/credits":
+                    if self.headers.get("Authorization") != f"Bearer {outer.management_key}":
+                        return self._send(403, {"error": "Only management keys can perform this operation"})
+                    if outer.credits_status != 200:
+                        return self._send(outer.credits_status, {"error": "rate limited"})
+                    return self._send(200, {"data": outer.credits_data})
                 self._send(404, {})
 
             def _send(self, code, body):
