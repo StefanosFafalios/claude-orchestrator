@@ -16,7 +16,7 @@ different-model rules apply unchanged.
 |---|---|
 | `healthy` | No known quota restriction. |
 | `near_limit` | Remaining quota below `thresholds.near_limit_pct` (default 25%). |
-| `limited` | The engine reported a usage/quota limit (wrapper exit code 42). |
+| `limited` | The engine reported a usage/quota limit (wrapper exit code 42). For OpenRouter, also account credits left below `openrouter.budget.per_run_usd` (when a management key file is configured). |
 
 The engines are `claude`, `codex` and `openrouter`. An engine disabled in `engines` is treated as unavailable. "Constrained" means
 `near_limit` or `limited`.

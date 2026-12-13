@@ -100,7 +100,7 @@ hook blocks on it once each time it drifts.
 
 ## OpenRouter runners
 
-`scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key/model caches;
+`scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key, model and account-credits caches (credits are fetched only by `verify`/`refresh`);
 `scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window caps plus a
 `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run through `claude -p --bare`
 against OpenRouter's Anthropic API instead, for prompt caching. `scripts/review_run.py` runs OpenRouter
@@ -160,6 +160,7 @@ plan and see whether recovery is pending.
 | `CODEX_SEARCH` | `scripts/codex_with_fallback.sh` | `scripts/orchestrate.py` (research role) | `1` adds `--search` to a Codex run |
 | `OPENROUTER_API_BASE` | `scripts/openrouter_budget.py` | user, tests | OpenRouter API base URL (default `https://openrouter.ai/api/v1`) |
 | `OPENROUTER_API_KEY` | `scripts/engine_state.py`, `scripts/openrouter_budget.py`, `scripts/openrouter_run.py` | user (shell profile) | OpenRouter key, the default name in `openrouter.key_env`; never stored in the project |
+| `OPENROUTER_MANAGEMENT_KEY_FILE` | `scripts/openrouter_budget.py` | user | Management key file for account credits; overrides `openrouter.management_key_file` |
 | `OPENROUTER_EFFORT` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py`, user | Effort for an OpenRouter run |
 | `OPENROUTER_LAST_MESSAGE` | `scripts/openrouter_run.py` | `scripts/orchestrate.py` | File that receives the final OpenRouter message |
 | `OPENROUTER_MODEL` | `scripts/openrouter_run.py`, `scripts/review_run.py` | `scripts/orchestrate.py` | Model slug for an OpenRouter run (required) |

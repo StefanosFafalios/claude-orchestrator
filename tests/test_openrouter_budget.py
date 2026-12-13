@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 
 import openrouter_budget as ob
 import pytest
-from engine_state import load_config, load_state, sync_usage
+from engine_state import ConfigError, load_config, load_state, sync_usage
+from engine_state import main as engine_state_main
 from usage_sources import observation, openrouter_models, openrouter_usage
 
 MID_MONTH = datetime(2026, 11, 15, 12, tzinfo=timezone.utc).timestamp()
@@ -157,3 +158,133 @@ def test_limited_openrouter_stays_limited_while_a_cap_is_spent(project, monkeypa
     ob.write_snapshot({"usage_daily": 0.5}, MID_MONTH - 3600)  # same day, before the limit was marked
     sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
     assert state["openrouter"]["status"] == "limited"
+
+
+MGMT_KEY = "sk-or-v1-mgmt-secret"
+
+
+def management_key(tmp_path, monkeypatch, key=MGMT_KEY):
+    path = tmp_path / "openrouter.key"
+    path.write_text(f"# management key\n\n{key}\n")
+    path.chmod(0o600)
+    monkeypatch.setenv("OPENROUTER_MANAGEMENT_KEY_FILE", str(path))
+    return path
+
+
+def test_refresh_caches_credits_and_status_shows_them(project, monkeypatch, fake_openrouter, tmp_path, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    management_key(tmp_path, monkeypatch)
+    assert ob.main(["refresh"]) == 0
+    cached = ob.read_credits()
+    assert round(cached["left"], 2) == 76.62 and cached["total_credits"] == 100.0
+    capsys.readouterr()
+    engine_state_main(["status"])
+    assert "credits $76.62 left of $100.00 (checked " in capsys.readouterr().err
+
+
+def test_without_management_file_there_is_no_credits_call(project, monkeypatch, fake_openrouter, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    fake_openrouter.credits_status = 500  # would be reported if /credits were called
+    assert ob.main(["refresh"]) == 0
+    assert capsys.readouterr().err == "" and not ob.credits_file().exists()
+    assert ob.main(["verify"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert "credits" not in out and "credits_error" not in out
+
+
+def test_low_credits_limit_or_near_limit_the_engine(project, monkeypatch, tmp_path):
+    config = enable(load_config(), monkeypatch)
+    config["openrouter"]["budget"]["per_run_usd"] = 1
+    management_key(tmp_path, monkeypatch)
+    ob.write_snapshot({"usage_daily": 0}, MID_MONTH)
+    state = load_state()
+    ob.write_credits({"total_credits": 100, "total_usage": 99.5}, MID_MONTH)  # $0.50 left, under the $1 run cap
+    assert sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "limited"
+    assert state["openrouter"]["last_error"] == "out of credits ($0.50 left)"
+    ob.write_credits({"total_credits": 100, "total_usage": 96}, MID_MONTH)  # $4 left: under the $5 threshold
+    sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "near_limit" and state["openrouter"]["last_error"] is None
+    ob.write_credits({"total_credits": 100, "total_usage": 10}, MID_MONTH)
+    sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "healthy"
+
+
+def test_rejected_management_key_is_reported_and_runs_continue(project, monkeypatch, fake_openrouter, tmp_path, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    management_key(tmp_path, monkeypatch, key="sk-or-v1-revoked")
+    assert ob.main(["verify"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["key_valid"] is True
+    assert out["credits_error"] == "management key rejected (expired or revoked)"
+
+
+def test_rate_limit_keeps_last_cached_credits(project, monkeypatch, fake_openrouter, tmp_path, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    management_key(tmp_path, monkeypatch)
+    ob.write_credits({"total_credits": 100, "total_usage": 20}, 1000.0)
+    fake_openrouter.credits_status = 429
+    assert ob.main(["refresh"]) == 0
+    assert "credits check failed: HTTP 429" in capsys.readouterr().err
+    assert ob.read_credits()["observed_at"] == 1000.0 and ob.read_credits()["left"] == 80
+
+
+def test_management_key_is_never_printed_or_cached(project, monkeypatch, fake_openrouter, tmp_path, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    management_key(tmp_path, monkeypatch)
+    ob.main(["refresh"])
+    ob.main(["verify"])
+    engine_state_main(["status"])
+    fake_openrouter.credits_status = 429
+    ob.main(["refresh"])
+    output = capsys.readouterr()
+    assert MGMT_KEY not in output.out + output.err
+    for path in (ob.usage_file(), ob.credits_file(), ob.models_file(), project / ".claude" / "engine-state.json"):
+        assert not path.exists() or MGMT_KEY not in path.read_text()
+
+
+def test_management_key_reader_skips_comments_and_warns_when_shared(tmp_path, capsys):
+    path = tmp_path / "openrouter.key"
+    path.write_text("# comment\n\n  sk-or-v1-abc  \n")
+    path.chmod(0o644)
+    assert ob.read_management_key(path) == "sk-or-v1-abc"
+    assert "readable by other users" in capsys.readouterr().err
+
+
+def test_management_key_file_must_be_a_string(project):
+    (project / ".claude" / "orchestrator.config.json").write_text(json.dumps({"openrouter": {"management_key_file": 5}}))
+    with pytest.raises(ConfigError):
+        load_config()
+
+
+def test_credits_only_setup_recovers_after_a_top_up(project, monkeypatch, tmp_path):
+    config = enable(load_config(), monkeypatch)
+    config["openrouter"]["budget"] = {"per_run_usd": 1}  # no pace caps: only credits can constrain
+    management_key(tmp_path, monkeypatch)
+    state = load_state()
+    ob.write_credits({"total_credits": 100, "total_usage": 99.8}, MID_MONTH - 3600)
+    assert sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "limited"
+    ob.write_credits({"total_credits": 200, "total_usage": 99.8}, MID_MONTH)  # topped up later
+    assert sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "healthy" and state["openrouter"]["last_error"] is None
+
+
+def test_key_call_refuses_redirects(fake_openrouter):
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        ob._get("/redirect", 5, "sk-or-v1-mgmt")
+    assert exc.value.code == 302
+
+
+def test_http_level_errors_are_reported_without_a_traceback(project, monkeypatch, tmp_path, capsys):
+    import http.client
+    monkeypatch.setattr(ob, "fetch_credits", lambda key: (_ for _ in ()).throw(http.client.IncompleteRead(b"")))
+    management_key(tmp_path, monkeypatch)
+    assert ob.refresh_credits(load_config(), MID_MONTH) == "credits check failed: IncompleteRead"
+
+
+def test_low_credits_threshold_must_be_a_number(project):
+    (project / ".claude" / "orchestrator.config.json").write_text(
+        json.dumps({"thresholds": {"openrouter_low_credits_usd": "5"}}))
+    with pytest.raises(ConfigError):
+        load_config()

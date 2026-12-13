@@ -135,7 +135,7 @@ Routing uses real quota numbers when they are available locally (no network):
 
 | Engine | Source |
 |---|---|
-| OpenRouter | the spend cache written by `openrouter_budget.py` and the runner (`/api/v1/key`), paced against your caps |
+| OpenRouter | the spend cache written by `openrouter_budget.py` and the runner (`/api/v1/key`), paced against your caps; with a management key file, the account credits (`/api/v1/credits`) |
 | Codex | the newest session log in `~/.codex/sessions/` (`rate_limits`: 5-hour and weekly windows) |
 | Claude | `~/.claude/statusline-input.json`, saved by your status line (`rate_limits.five_hour` / `seven_day`) |
 
@@ -369,6 +369,19 @@ while the monthly cap keeps the year within budget. The router also paces spend 
 the month so the allowance is spread out: ahead of pace makes OpenRouter `near_limit`
 (deprioritized), and only a spent cap makes it `limited`. Inspect or refresh with
 `python3 scripts/openrouter_budget.py caps|verify|refresh`.
+
+**Account credits (optional).** Set `openrouter.management_key_file` (default unset; the
+env var `OPENROUTER_MANAGEMENT_KEY_FILE` overrides it, `~` is expanded) to a file whose first line
+that is neither blank nor a `#` comment is a read-only OpenRouter management key. Only
+`verify` and `refresh` call `GET /credits` with it; hooks read the cached balance, so a top-up or spend
+is seen at the next `verify` or `refresh`. Credits left
+below `openrouter.budget.per_run_usd` make OpenRouter `limited` ("out of credits ($X left)");
+below `thresholds.openrouter_low_credits_usd` (default 5) it is `near_limit`, so the offer says so.
+`engine_state.py status` prints `credits $76.62 left of $100.00 (checked HH:MM)`. A rejected
+key is reported as `management key rejected (expired or revoked)` and never blocks a run; a rate
+limit or network error keeps the last cached balance. The key is never printed, logged or cached,
+and a file readable by other users gets a warning. Without the file nothing changes and no
+`/credits` call is made.
 
 **Pause, resume, stop.** `scripts/openrouter_run.py` runs OpenRouter models through the
 Codex CLI (your own Codex config is untouched) and polls spend while a run is active. A

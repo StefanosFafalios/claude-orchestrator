@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """OpenRouter spend pacing and the account-level key/model caches.
 
-The key snapshot (``GET /key``) and model list (``GET /models``) are cached under
+The key snapshot (``GET /key``), the model list (``GET /models``) and, when a management key
+file is configured, the account credits (``GET /credits``) are cached under
 ``~/.cache/cost-aware-orchestrator`` and shared by all projects. Hooks read only the
 caches; ``verify`` and ``refresh`` are the only network entry points. Windows are UTC.
 """
@@ -10,16 +11,19 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import http.client
 import json
 import os
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 CACHE_DIR = Path.home() / ".cache" / "cost-aware-orchestrator"
+CREDITS_FILE_NAME = "openrouter-credits.json"
 SNAPSHOT_FIELDS = ("usage_daily", "usage_weekly", "usage_monthly", "limit", "limit_remaining", "limit_reset")
 
 
@@ -45,11 +49,31 @@ def models_file() -> Path:
     return Path(os.environ.get("ORCHESTRATOR_OPENROUTER_MODELS_FILE") or CACHE_DIR / "openrouter-models.json")
 
 
+def credits_file() -> Path:
+    return usage_file().with_name(CREDITS_FILE_NAME)  # next to the key snapshot, so tests isolate both
+
+
+def management_key_file(config: dict) -> Path | None:
+    """Where the read-only management key lives; the env var overrides the config key."""
+    raw = os.environ.get("OPENROUTER_MANAGEMENT_KEY_FILE") or config.get("openrouter", {}).get("management_key_file")
+    return Path(raw).expanduser() if raw else None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would resend the Authorization header to another host, so key calls refuse it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises HTTPError with the 3xx code
+
+
 def _get(path: str, timeout: float, key: str | None = None):
     request = urllib.request.Request(api_base() + path)
     if key:
         request.add_header("Authorization", f"Bearer {key}")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_NoRedirect).open
+    else:
+        opener = urllib.request.urlopen
+    with opener(request, timeout=timeout) as response:
         body = json.loads(response.read().decode("utf-8"))
     data = body.get("data") if isinstance(body, dict) else None
     if data is None:
@@ -69,6 +93,26 @@ def fetch_models(timeout: float = 30) -> list:
     if not isinstance(data, list):
         raise ValueError("unexpected /models response")
     return data
+
+
+def fetch_credits(management_key: str, timeout: float = 10) -> dict:
+    """``GET /credits`` takes only a management key; an inference key gets 403."""
+    data = _get("/credits", timeout, management_key)
+    if not isinstance(data, dict) or not all(isinstance(data.get(f), (int, float)) for f in ("total_credits", "total_usage")):
+        raise ValueError("unexpected /credits response")
+    return data
+
+
+def read_management_key(path: Path) -> str | None:
+    """First line that is neither blank nor a ``#`` comment. Warns, but still reads, when others can read it."""
+    try:
+        mode = path.stat().st_mode
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    if mode & 0o077:
+        print(f"warning: {path} is readable by other users; run chmod 600 on it", file=sys.stderr)
+    return next((line.strip() for line in lines if line.strip() and not line.strip().startswith("#")), None)
 
 
 def _write_json(path: Path, payload) -> None:
@@ -97,6 +141,73 @@ def read_snapshot() -> dict | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) and isinstance(data.get("observed_at"), (int, float)) else None
+
+
+def write_credits(data: dict, now: float) -> dict:
+    """Keep only the account totals and what is left; the management key is never stored."""
+    cached = {"total_credits": float(data["total_credits"]), "total_usage": float(data["total_usage"]),
+              "observed_at": now}
+    cached["left"] = cached["total_credits"] - cached["total_usage"]
+    _write_json(credits_file(), cached)
+    return cached
+
+
+def read_credits() -> dict | None:
+    try:
+        data = json.loads(credits_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(data, dict) and all(isinstance(data.get(f), (int, float))
+                                        for f in ("total_credits", "left", "observed_at"))
+    return data if ok else None
+
+
+def refresh_credits(config: dict, now: float) -> str | None:
+    """Cache the account credits when a management key file is configured and present.
+
+    Returns an error message on failure and keeps the last cached credits. Only ``verify`` and
+    ``refresh`` call this; a failure never blocks a run.
+    """
+    path = management_key_file(config)
+    if path is None or not path.is_file():
+        return None
+    key = read_management_key(path)
+    if key is None:
+        return "management key file has no key"
+    try:
+        write_credits(fetch_credits(key), now)
+    except urllib.error.HTTPError as exc:  # before OSError: HTTPError is one
+        if exc.code in (401, 403):
+            return "management key rejected (expired or revoked)"
+        return f"credits check failed: HTTP {exc.code}"
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        return f"credits check failed: {type(exc).__name__}"  # never str(exc): keep the key out of messages
+    return None
+
+
+def credits_status(config: dict) -> dict | None:
+    """Limited or near limit from the cached credits; ``None`` without a management key file or a cache."""
+    path, cached = management_key_file(config), read_credits()
+    if path is None or not path.is_file() or cached is None:
+        return None
+    left = float(cached["left"])
+    per_run = _num(config["openrouter"]["budget"].get("per_run_usd"))
+    if left <= 0 or left < per_run:
+        status, reason = "limited", f"out of credits (${left:.2f} left)"
+    elif left < config["thresholds"]["openrouter_low_credits_usd"]:
+        status, reason = "near_limit", None
+    else:
+        status, reason = "healthy", None
+    return {"status": status, "reason": reason, "observed_at": float(cached["observed_at"])}
+
+
+def credits_line(config: dict) -> str | None:
+    """Human status line for the cached credits, e.g. ``credits $76.62 left of $100.00 (checked 14:05)``."""
+    path, cached = management_key_file(config), read_credits()
+    if path is None or not path.is_file() or cached is None:
+        return None
+    checked = time.strftime("%H:%M", time.localtime(cached["observed_at"]))
+    return f"credits ${cached['left']:.2f} left of ${cached['total_credits']:.2f} (checked {checked})"
 
 
 def _num(value) -> float:
@@ -176,14 +287,20 @@ def _cmd_verify(config: dict) -> int:
         return 1
     write_snapshot(data, time.time())
     monthly = config["openrouter"]["budget"].get("monthly_usd")
-    print(json.dumps({
+    out = {
         "key_valid": True,
         "limit": data.get("limit"),
         "limit_reset": data.get("limit_reset"),
         "monthly_cap": monthly,
         "matches": data.get("limit") == monthly and data.get("limit_reset") == "monthly",
         "guardrail_budgets": data.get("budgets"),
-    }))
+    }
+    credits_error = refresh_credits(config, time.time())
+    if credits_error:
+        out["credits_error"] = credits_error
+    if management_key_file(config):
+        out["credits"] = read_credits()
+    print(json.dumps(out))
     return 0
 
 
@@ -197,6 +314,9 @@ def _cmd_refresh(config: dict) -> int:
     except (OSError, ValueError) as exc:
         print(f"refresh failed: {exc}", file=sys.stderr)
         return 1
+    credits_error = refresh_credits(config, time.time())
+    if credits_error:  # a warning only: the inference key and models still refreshed
+        print(f"credits: {credits_error}", file=sys.stderr)
     return 0
 
 

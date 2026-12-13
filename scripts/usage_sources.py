@@ -153,19 +153,31 @@ def openrouter_usage(config: dict, now: float | None = None) -> dict | None:
     if not engine_enabled(config, "openrouter"):
         return None
     snapshot = openrouter_budget.read_snapshot()
-    if snapshot is None:
-        return None
     now = time.time() if now is None else now
     budget = config["openrouter"]["budget"]
-    wins = openrouter_budget.windows(snapshot, budget, now, config["thresholds"]["near_limit_pct"])
-    obs = observation(wins, snapshot["observed_at"], "openrouter-key-cache", now)
+    obs = None
+    if snapshot is not None:
+        wins = openrouter_budget.windows(snapshot, budget, now, config["thresholds"]["near_limit_pct"])
+        obs = observation(wins, snapshot["observed_at"], "openrouter-key-cache", now)
     if obs is not None:
         # The pace window never resets, so a limited OpenRouter would stay limited until a run
         # refreshed the cache, and nothing routes to a limited engine. A snapshot from before
         # today's UTC window with no cap still spent counts as a reset.
         day_start = openrouter_budget.window_starts(now)[0].timestamp()
         obs["windows_reset"] = snapshot["observed_at"] < day_start and not openrouter_budget.cap_spent(snapshot, budget, now)
-    return obs
+    credits = openrouter_budget.credits_status(config)
+    if credits is None or (credits["status"] == "healthy" and obs is not None):
+        return obs
+    # Credits are a hard limit on top of the pace windows. The newest of the two observations
+    # dates it, so a later refresh (or a cache that stays limited) is applied, not dropped. Healthy
+    # credits with no pace observation (no caps, or no snapshot) still report, so a limited state
+    # recovers after a top-up instead of staying stale.
+    observed = max(snapshot["observed_at"] if snapshot is not None else 0.0, credits["observed_at"])
+    if credits["status"] == "limited":
+        return {"remaining_pct": 0.0, "observed_at": observed, "resets_at": None, "windows_reset": False,
+                "source": "openrouter-credits-cache", "reason": credits["reason"]}
+    base = obs or {"remaining_pct": 100.0, "resets_at": None, "windows_reset": False, "source": "openrouter-credits-cache"}
+    return dict(base, observed_at=observed, low_credits=credits["status"] == "near_limit")
 
 
 def observe(config: dict | None = None) -> dict:

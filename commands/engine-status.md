@@ -3,7 +3,9 @@ description: Show Claude, Codex and OpenRouter quota/orchestration state
 allowed-tools: Bash
 ---
 
-Run:
+If `engines.openrouter` is true, first run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/openrouter_budget.py" verify`: it refreshes the credits cache that
+the status command reads. Then run:
 
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine_state.py" status --check-login
 
@@ -12,9 +14,9 @@ and, for the current routing decisions:
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/route_engine.py" --role implementation --task-route standard
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/route_engine.py" --role review --task-route critical
 
-If `engines.openrouter` is true, also run
-`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/openrouter_budget.py" verify` and show spend vs the
-daily/weekly/monthly caps (and any `matches: false` mismatch). List pending pauses with
+With `engines.openrouter` true, show the spend from verify against the daily/weekly/monthly caps (and any
+`matches: false` mismatch), and any `credits_error` it reports. When `openrouter.management_key_file` is set, the
+status command prints the `credits $X left of $Y (checked HH:MM)` line; show it. List pending pauses with
 `ls .claude/orchestrator/openrouter-runs/*/paused.json`; for each, read it and show the
 window, spend vs cap and task, with the `openrouter_run.py --resume <run-id>` / `--stop <run-id>`
 choice.

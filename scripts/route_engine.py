@@ -110,7 +110,10 @@ def _offer(engines: Engines, model_ids: list[str], exclude: tuple) -> tuple[str 
     serving = [e for e in SUBSCRIPTIONS if engines.enabled[e] and any(model_map.engine_name(config, m, e) for m in model_ids)]
     if serving and not any(engines.fallback_allowed(e, "openrouter") for e in serving):
         return None, ""
-    return model, (f"subscriptions at or below {ask:g}% remaining" if subs else "no subscription engine serves this row")
+    why = f"subscriptions at or below {ask:g}% remaining" if subs else "no subscription engine serves this row"
+    if engines.status["openrouter"] == "near_limit":
+        why += "; OpenRouter credits near limit"
+    return model, why
 
 
 def _select(engines: Engines, model_ids: list[str], task_key: str | None = None, split: bool = False,
