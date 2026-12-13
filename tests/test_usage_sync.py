@@ -48,6 +48,28 @@ def test_codex_skips_newer_session_without_windows(usage_files):
     assert codex_usage()["remaining_pct"] == 100
 
 
+def test_codex_reads_an_older_day_directory(usage_files):
+    write_codex(usage_files, primary=99, secondary=0, reset_in=-60)
+    older = usage_files / "codex" / "sessions" / "2026" / "10" / "29" / "rollout-a.jsonl"
+    day = older.parent.parent / "28"
+    day.mkdir()
+    older.rename(day / older.name)
+    os.utime(day / older.name, (NOW - 600, NOW - 600))
+    newer = older.parent / "rollout-b.jsonl"
+    newer.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+        "primary": None, "secondary": None}}}) + "\n")
+    os.utime(newer, (NOW, NOW))
+    assert codex_usage()["remaining_pct"] == 100
+
+
+def test_codex_without_any_windows_is_none(usage_files):
+    day = usage_files / "codex" / "sessions" / "2026" / "10" / "29"
+    day.mkdir(parents=True)
+    (day / "rollout-a.jsonl").write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count",
+        "rate_limits": {"primary": None, "secondary": None}}}) + "\n")
+    assert codex_usage() is None
+
+
 def test_window_past_reset_counts_as_unused(usage_files):
     write_codex(usage_files, primary=100, secondary=5, reset_in=-60)
     obs = codex_usage()

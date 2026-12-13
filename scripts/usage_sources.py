@@ -106,8 +106,20 @@ def claude_usage(now: float | None = None) -> dict | None:
 
 def _codex_logs(home: Path, limit: int = 50) -> list[Path]:
     # Newest first. A new session can log rate limits with no windows, so older logs are needed too.
-    logs = list((home / "sessions").glob("*/*/*/*.jsonl"))  # sessions/YYYY/MM/DD/*.jsonl
-    return sorted(logs, key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+    # Walk day directories newest first so only the recent logs are stat'ed on every hook call.
+    logs: list[Path] = []
+    for day in sorted((home / "sessions").glob("*/*/*"), reverse=True):  # sessions/YYYY/MM/DD
+        logs.extend(day.glob("*.jsonl"))
+        if len(logs) >= limit:
+            break
+    return sorted(logs, key=_mtime, reverse=True)[:limit]
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:  # Removed since the glob: sorts last, and codex_usage skips it.
+        return 0.0
 
 
 def _find_key(obj, key: str):
