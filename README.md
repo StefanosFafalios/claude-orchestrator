@@ -136,7 +136,7 @@ Routing uses real quota numbers when they are available locally (no network):
 | Engine | Source |
 |---|---|
 | OpenRouter | the spend cache written by `openrouter_budget.py` and the runner (`/api/v1/key`), paced against your caps; with a management key file, the account credits (`/api/v1/credits`) |
-| Codex | the newest session log in `~/.codex/sessions/` (`rate_limits`: 5-hour and weekly windows) |
+| Codex | the newest session log in `~/.codex/sessions/` that has `rate_limits` windows (5-hour and weekly) |
 | Claude | `~/.claude/statusline-input.json`, saved by your status line (`rate_limits.five_hour` / `seven_day`) |
 
 The prompt hook, `route_engine.py` and `engine_state.py status` sync these on every

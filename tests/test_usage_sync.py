@@ -37,6 +37,17 @@ def test_readers_use_highest_active_window(usage_files):
     assert codex["remaining_pct"] == 24 and codex["source"] == "codex-session-log"
 
 
+def test_codex_skips_newer_session_without_windows(usage_files):
+    write_codex(usage_files, primary=99, secondary=0, reset_in=-60)
+    older = usage_files / "codex" / "sessions" / "2026" / "10" / "29" / "rollout-a.jsonl"
+    os.utime(older, (NOW - 600, NOW - 600))
+    newer = older.with_name("rollout-b.jsonl")
+    newer.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+        "primary": None, "secondary": None}}}) + "\n")
+    os.utime(newer, (NOW, NOW))
+    assert codex_usage()["remaining_pct"] == 100
+
+
 def test_window_past_reset_counts_as_unused(usage_files):
     write_codex(usage_files, primary=100, secondary=5, reset_in=-60)
     obs = codex_usage()
