@@ -4,8 +4,8 @@
 - Claude: the status line input JSON (``rate_limits.five_hour`` / ``seven_day``),
   saved by the user's status line command to ``~/.claude/statusline-input.json``
   (override with ``ORCHESTRATOR_CLAUDE_USAGE_FILE``).
-- Codex: the newest session log under ``$CODEX_HOME/sessions`` (default ``~/.codex``),
-  whose events carry ``rate_limits.primary`` / ``secondary``.
+- Codex: the newest session log under ``$CODEX_HOME/sessions`` (default ``~/.codex``) that
+  carries ``rate_limits.primary`` / ``secondary`` windows.
 
 Each reader returns ``None`` or an observation:
 ``{"remaining_pct", "observed_at", "resets_at", "windows_reset", "source"}``.
@@ -104,10 +104,22 @@ def claude_usage(now: float | None = None) -> dict | None:
     return observation(windows, mtime, "claude-statusline", time.time() if now is None else now)
 
 
-def _newest_codex_log(home: Path) -> Path | None:
-    day_dirs = sorted((home / "sessions").glob("*/*/*"), reverse=True)[:3]  # sessions/YYYY/MM/DD
-    logs = [log for day in day_dirs for log in day.glob("*.jsonl")]
-    return max(logs, key=lambda p: p.stat().st_mtime) if logs else None
+def _codex_logs(home: Path, limit: int = 50) -> list[Path]:
+    # Newest first. A new session can log rate limits with no windows, so older logs are needed too.
+    # Walk day directories newest first so only the recent logs are stat'ed on every hook call.
+    logs: list[Path] = []
+    for day in sorted((home / "sessions").glob("*/*/*"), reverse=True):  # sessions/YYYY/MM/DD
+        logs.extend(day.glob("*.jsonl"))
+        if len(logs) >= limit:
+            break
+    return sorted(logs, key=_mtime, reverse=True)[:limit]
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:  # Removed since the glob: sorts last, and codex_usage skips it.
+        return 0.0
 
 
 def _find_key(obj, key: str):
@@ -122,27 +134,28 @@ def _find_key(obj, key: str):
 
 
 def codex_usage(now: float | None = None) -> dict | None:
-    try:
-        log = _newest_codex_log(codex_home())
-        if log is None:
-            return None
-        with log.open("rb") as handle:
-            handle.seek(max(0, log.stat().st_size - TAIL_BYTES))
-            lines = handle.read().decode("utf-8", errors="replace").splitlines()
-        mtime = log.stat().st_mtime
-    except OSError:
-        return None
-    for line in reversed(lines):
-        if '"rate_limits"' not in line:
-            continue
+    now = time.time() if now is None else now
+    for log in _codex_logs(codex_home()):
         try:
-            limits = _find_key(json.loads(line), "rate_limits")
-        except ValueError:
-            continue  # The first line of the tail may be cut mid-record.
-        if isinstance(limits, dict):
-            windows = [(w.get("used_percent"), w.get("resets_at"))
-                       for w in (limits.get("primary"), limits.get("secondary")) if isinstance(w, dict)]
-            return observation(windows, mtime, "codex-session-log", time.time() if now is None else now)
+            with log.open("rb") as handle:
+                handle.seek(max(0, log.stat().st_size - TAIL_BYTES))
+                lines = handle.read().decode("utf-8", errors="replace").splitlines()
+            mtime = log.stat().st_mtime
+        except OSError:
+            continue
+        for line in reversed(lines):
+            if '"rate_limits"' not in line:
+                continue
+            try:
+                limits = _find_key(json.loads(line), "rate_limits")
+            except ValueError:
+                continue  # The first line of the tail may be cut mid-record.
+            if isinstance(limits, dict):
+                windows = [(w.get("used_percent"), w.get("resets_at"))
+                           for w in (limits.get("primary"), limits.get("secondary")) if isinstance(w, dict)]
+                obs = observation(windows, mtime, "codex-session-log", now)
+                if obs is not None:  # Sessions with no windows (null primary/secondary) are skipped.
+                    return obs
     return None
 
 

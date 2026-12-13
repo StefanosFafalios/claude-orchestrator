@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.1 - 2026-12-13
+
+### Fixed
+- Codex usage is read from the newest session log that has rate-limit windows. A newer session that
+  logs empty `rate_limits` no longer hides the last real reading, so a Codex engine whose window has
+  reset returns to `healthy`.
+
 ## 0.26.0 - 2026-12-12
 
 ### Added
