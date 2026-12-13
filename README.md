@@ -373,7 +373,8 @@ the month so the allowance is spread out: ahead of pace makes OpenRouter `near_l
 **Account credits (optional).** Set `openrouter.management_key_file` (default unset; the
 env var `OPENROUTER_MANAGEMENT_KEY_FILE` overrides it, `~` is expanded) to a file whose first line
 that is neither blank nor a `#` comment is a read-only OpenRouter management key. Only
-`verify` and `refresh` call `GET /credits` with it; hooks read the cached balance. Credits left
+`verify` and `refresh` call `GET /credits` with it; hooks read the cached balance, so a top-up or spend
+is seen at the next `verify` or `refresh`. Credits left
 below `openrouter.budget.per_run_usd` make OpenRouter `limited` ("out of credits ($X left)");
 below `thresholds.openrouter_low_credits_usd` (default 5) it is `near_limit`, so the offer says so.
 `engine_state.py status` prints `credits $76.62 left of $100.00 (checked HH:MM)`. A rejected

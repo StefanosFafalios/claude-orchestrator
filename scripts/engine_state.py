@@ -140,6 +140,9 @@ def load_config(root: Path | None = None) -> dict:
     management_key = config.get("openrouter", {}).get("management_key_file")
     if management_key is not None and not isinstance(management_key, str):
         raise ConfigError(f"{path}: openrouter.management_key_file must be a path string")
+    low_credits = config["thresholds"].get("openrouter_low_credits_usd")
+    if isinstance(low_credits, bool) or not isinstance(low_credits, (int, float)):
+        raise ConfigError(f"{path}: thresholds.openrouter_low_credits_usd must be a number")
     config.setdefault("automatic", True)
     config.setdefault("usage_sync", True)
     return config

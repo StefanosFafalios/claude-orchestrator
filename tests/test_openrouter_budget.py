@@ -255,3 +255,36 @@ def test_management_key_file_must_be_a_string(project):
     (project / ".claude" / "orchestrator.config.json").write_text(json.dumps({"openrouter": {"management_key_file": 5}}))
     with pytest.raises(ConfigError):
         load_config()
+
+
+def test_credits_only_setup_recovers_after_a_top_up(project, monkeypatch, tmp_path):
+    config = enable(load_config(), monkeypatch)
+    config["openrouter"]["budget"] = {"per_run_usd": 1}  # no pace caps: only credits can constrain
+    management_key(tmp_path, monkeypatch)
+    state = load_state()
+    ob.write_credits({"total_credits": 100, "total_usage": 99.8}, MID_MONTH - 3600)
+    assert sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "limited"
+    ob.write_credits({"total_credits": 200, "total_usage": 99.8}, MID_MONTH)  # topped up later
+    assert sync_usage(state, config, {"openrouter": openrouter_usage(config, MID_MONTH)})
+    assert state["openrouter"]["status"] == "healthy" and state["openrouter"]["last_error"] is None
+
+
+def test_key_call_refuses_redirects(fake_openrouter):
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        ob._get("/redirect", 5, "sk-or-v1-mgmt")
+    assert exc.value.code == 302
+
+
+def test_http_level_errors_are_reported_without_a_traceback(project, monkeypatch, tmp_path, capsys):
+    import http.client
+    monkeypatch.setattr(ob, "fetch_credits", lambda key: (_ for _ in ()).throw(http.client.IncompleteRead(b"")))
+    management_key(tmp_path, monkeypatch)
+    assert ob.refresh_credits(load_config(), MID_MONTH) == "credits check failed: IncompleteRead"
+
+
+def test_low_credits_threshold_must_be_a_number(project):
+    (project / ".claude" / "orchestrator.config.json").write_text(
+        json.dumps({"thresholds": {"openrouter_low_credits_usd": "5"}}))
+    with pytest.raises(ConfigError):
+        load_config()

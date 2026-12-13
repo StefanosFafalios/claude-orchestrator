@@ -114,6 +114,12 @@ class FakeOpenRouter:
                     return self._send(200, {"data": outer.key_data})
                 if self.path == "/models":
                     return self._send(200, {"data": outer.models})
+                if self.path == "/redirect":  # elsewhere: a redirect must not resend the key there
+                    self.send_response(302)
+                    self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if self.path == "/credits":
                     if self.headers.get("Authorization") != f"Bearer {outer.management_key}":
                         return self._send(403, {"error": "Only management keys can perform this operation"})

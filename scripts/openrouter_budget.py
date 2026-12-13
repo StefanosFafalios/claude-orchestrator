@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import http.client
 import json
 import os
 import sys
@@ -58,11 +59,21 @@ def management_key_file(config: dict) -> Path | None:
     return Path(raw).expanduser() if raw else None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would resend the Authorization header to another host, so key calls refuse it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises HTTPError with the 3xx code
+
+
 def _get(path: str, timeout: float, key: str | None = None):
     request = urllib.request.Request(api_base() + path)
     if key:
         request.add_header("Authorization", f"Bearer {key}")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_NoRedirect).open
+    else:
+        opener = urllib.request.urlopen
+    with opener(request, timeout=timeout) as response:
         body = json.loads(response.read().decode("utf-8"))
     data = body.get("data") if isinstance(body, dict) else None
     if data is None:
@@ -169,7 +180,7 @@ def refresh_credits(config: dict, now: float) -> str | None:
         if exc.code in (401, 403):
             return "management key rejected (expired or revoked)"
         return f"credits check failed: HTTP {exc.code}"
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         return f"credits check failed: {type(exc).__name__}"  # never str(exc): keep the key out of messages
     return None
 

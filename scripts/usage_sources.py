@@ -166,16 +166,18 @@ def openrouter_usage(config: dict, now: float | None = None) -> dict | None:
         day_start = openrouter_budget.window_starts(now)[0].timestamp()
         obs["windows_reset"] = snapshot["observed_at"] < day_start and not openrouter_budget.cap_spent(snapshot, budget, now)
     credits = openrouter_budget.credits_status(config)
-    if credits is None or credits["status"] == "healthy":
+    if credits is None or (credits["status"] == "healthy" and obs is not None):
         return obs
     # Credits are a hard limit on top of the pace windows. The newest of the two observations
-    # dates it, so a later refresh (or a cache that stays limited) is applied, not dropped.
+    # dates it, so a later refresh (or a cache that stays limited) is applied, not dropped. Healthy
+    # credits with no pace observation (no caps, or no snapshot) still report, so a limited state
+    # recovers after a top-up instead of staying stale.
     observed = max(snapshot["observed_at"] if snapshot is not None else 0.0, credits["observed_at"])
     if credits["status"] == "limited":
         return {"remaining_pct": 0.0, "observed_at": observed, "resets_at": None, "windows_reset": False,
                 "source": "openrouter-credits-cache", "reason": credits["reason"]}
     base = obs or {"remaining_pct": 100.0, "resets_at": None, "windows_reset": False, "source": "openrouter-credits-cache"}
-    return dict(base, observed_at=observed, low_credits=True)
+    return dict(base, observed_at=observed, low_credits=credits["status"] == "near_limit")
 
 
 def observe(config: dict | None = None) -> dict:
