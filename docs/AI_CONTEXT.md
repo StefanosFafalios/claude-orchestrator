@@ -83,6 +83,8 @@ Smoke-test the plugin with `claude --plugin-dir /path/to/this/repo` in a scratch
 These rules apply to every agent.
 
 - Commit, push or open PRs only when the owner asks.
+- Development happens on `dev`: each feature branch is merged into `dev` by a pull request. `main`
+  receives `dev` only when the owner says to release.
 - One logical change per commit; imperative subject of 72 characters or fewer, a body
   explaining why when it is not obvious. Reference the GitHub issue when one exists
   (`Refs #N` for partial work, `Closes #N` when resolved).
