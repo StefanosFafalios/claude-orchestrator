@@ -21,7 +21,7 @@ and quota deliberately:
 - **Quota fallback**: when an engine is near or at its limit, the remaining work goes
   to another usable engine.
 - **Capability-based review**: the reviewer is the cheapest model in the task's review
-  row that is at least as capable as the implementer (or within 3 points when the row has
+  row that is at least as capable as the implementer (or within 4 points when the row has
   none stronger), on any engine, and never the exact same model. Trivial tasks get no model review; tests and lint gate them.
 - **Resumable handoffs**: the replacement engine gets a handoff listing completed work
   under `## Do not redo`, never the original broad prompt.
@@ -255,7 +255,7 @@ How the rows are used, in short (the full rules, including fallback and effort p
 - **Adaptive split.** Standard and complex tasks are shared between healthy Claude and Codex in
   proportion to each engine's headroom; the same prompt in a session always routes the same way.
 - **Re-tiering.** The scout or the implementer may correct the route once per task; critical is never downgraded.
-- **Review.** The reviewer is the cheapest model in the row at least as capable as the implementer (within 3
+- **Review.** The reviewer is the cheapest model in the row at least as capable as the implementer (within 4
   points below supercritical) and never the model that implemented. Trivial tasks get no model review. A cheap
   `style-reviewer` covers standards and reduction (`review.split: false` merges it into the main review).
 - **Test gate.** A failing test run gets one fix pass, then one try on another engine, then it stops and asks you.
