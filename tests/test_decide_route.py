@@ -187,8 +187,8 @@ def test_decisions_refusal_falls_back(project, write_config, monkeypatch, fake_o
     enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
     fake_openrouter.decisions_body = {"model": "typesafe/jev-latest", "answers": {
         "route": {"type": "refusal", "reason": "declined"}}}
-    code, _, _ = decide(project, "anything")
-    assert code == 3
+    code, _, err = decide(project, "anything")
+    assert code == 3 and "GitHub issue" in err
 
 
 def test_decisions_model_needs_research_from_the_noul_answer(project, write_config, monkeypatch, fake_openrouter):
@@ -221,7 +221,22 @@ def test_decisions_http_error_falls_back(project, write_config, monkeypatch, fak
     enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
     fake_openrouter.decisions_status = 500
     code, _, err = decide(project, "add a retry to the HTTP client")
+    assert code == 3 and "fallback" in err and "GitHub issue" not in err
+
+
+def test_decisions_endpoint_400_asks_for_an_issue(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_status = 400
+    code, _, err = decide(project, "add a retry to the HTTP client")
     assert code == 3 and "GitHub issue" in err and "github.com/StefanosFafalios/claude-orchestrator/issues" in err
+
+
+def test_decisions_route_outside_the_tiers_asks_for_an_issue(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_body = {"model": "typesafe/jev-latest", "answers": {
+        "route": {"type": "choice", "choice": "huge"}}}
+    code, _, err = decide(project, "add a retry to the HTTP client")
+    assert code == 3 and "huge" in err and "GitHub issue" in err
 
 
 def test_chat_decider_failure_does_not_ask_for_an_issue(project, write_config, monkeypatch, fake_openrouter):

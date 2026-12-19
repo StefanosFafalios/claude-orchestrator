@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 import openrouter_budget as ob
@@ -133,11 +134,19 @@ def _decisions_answer(picked: dict, prompt: str, config: dict) -> dict:
                                "instructions": "True only if the task needs outside knowledge, such as docs or recent facts."},
         },
     }
-    answers = _post(config, "/decisions", body).get("answers")
+    try:
+        payload = _post(config, "/decisions", body)
+    except urllib.error.HTTPError as exc:
+        # 400 or 404 from the decisions endpoint: the alias or its contract changed. Other errors
+        # (key, credits, network, outage) are not the alias's fault and keep the plain message.
+        if exc.code in (400, 404):
+            raise JevFailure(f"the decisions endpoint answered HTTP {exc.code}") from exc
+        raise
+    answers = payload.get("answers")
     answers = answers if isinstance(answers, dict) else {}
     route_answer = answers.get("route") if isinstance(answers.get("route"), dict) else {}
     if route_answer.get("type") != "choice" or not isinstance(route_answer.get("choice"), str):
-        raise Fallback(f"the decisions model gave no route answer ({route_answer.get('type', 'none')})")
+        raise JevFailure(f"the decisions model gave no route answer ({route_answer.get('type', 'none')})")
     decided = route_answer["choice"]
     probabilities = route_answer.get("probabilities") if isinstance(route_answer.get("probabilities"), dict) else {}
     rivals = sorted(((p, k) for k, p in probabilities.items()
@@ -153,16 +162,11 @@ def _decisions_answer(picked: dict, prompt: str, config: dict) -> dict:
 
 def decide(prompt: str, config: dict, state: dict) -> dict:
     picked = decider_route(config, state)
-    if config["models"].get(picked["canonical_model"], {}).get("api") == "decisions":
-        try:
-            answer = _decisions_answer(picked, prompt, config)
-        except Exception as exc:  # noqa: BLE001 - any failure of the Jev call is reported as one
-            raise JevFailure(redact(str(exc))[:300]) from exc
-    else:
-        answer = _chat_answer(picked, prompt, config)
+    decisions = config["models"].get(picked["canonical_model"], {}).get("api") == "decisions"
+    answer = _decisions_answer(picked, prompt, config) if decisions else _chat_answer(picked, prompt, config)
     decided = answer.get("route")
     if decided not in ROUTES:
-        raise Fallback(f"invalid route {decided!r}")
+        raise (JevFailure if decisions else Fallback)(f"invalid route {decided!r}")
     raw_decided = decided
     reason = f"decider ({picked['model']}): {str(answer.get('reason', ''))[:200]}"
     confidence = answer.get("confidence")
@@ -217,8 +221,8 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config()
         result = decide(prompt, config, load_synced_state(config))
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - advisory: every failure (even a bad flag) hands classification back
-        hint = f" {ISSUE_HINT}" if isinstance(exc, JevFailure) else ""
-        print(f"fallback: session model classifies ({redact(str(exc))[:300]}).{hint}", file=sys.stderr)
+        note = f". {ISSUE_HINT}" if isinstance(exc, JevFailure) else ""
+        print(f"fallback: session model classifies ({redact(str(exc))[:300]}){note}", file=sys.stderr)
         return 3
     print(json.dumps(result))
     return 0

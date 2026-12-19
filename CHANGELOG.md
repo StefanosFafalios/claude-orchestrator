@@ -3,7 +3,8 @@
 ## 0.26.9 - 2026-12-19
 
 ### Added
-- When a Jev (decisions model) call fails, the decider's fallback message asks the owner to open a GitHub
+- When the Jev (decisions model) answer is unusable, or its endpoint answers HTTP 400 or 404, the decider's
+  fallback message asks the owner to open a GitHub
   issue on the plugin's repository for the fix.
 
 ## 0.26.8 - 2026-12-19
