@@ -110,7 +110,7 @@ reviews in one chat call through `research_run.chat`.
 
 `scripts/decide_route.py` is the cheap tier decider: one direct OpenRouter call on the `routing.decider` row (`/chat/completions`, or `/decisions` for a model with `"api": "decisions"`),
 clamped to the keyword floor; exit 3 (never 42) hands classification back to the session model and marks
-nothing. It also reports `confidence`, `alternative` and `ask` (confidence below `decider.min_confidence`,
+nothing; a decisions-model answer that is unusable, or an HTTP 400 or 404 from its endpoint (`JevFailure`), also prints a line asking the owner to open a GitHub issue on the plugin's repository (`https://github.com/StefanosFafalios/claude-orchestrator/issues`). It also reports `confidence`, `alternative` and `ask` (confidence below `decider.min_confidence`,
 default 0.9): the session then asks the user.
 
 `scripts/research_run.py` is the OpenRouter research runner (one chat call, redacted and capped generic query,
