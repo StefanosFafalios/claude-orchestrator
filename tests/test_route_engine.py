@@ -177,9 +177,9 @@ def test_shipped_top_models_only_in_supercritical_rows():
     for role, rows in routing.items():
         for task_route, entry in rows.items():
             if (role, task_route) == ("review", "supercritical"):
-                assert entry["models"] == ["fable", "gpt-6.2-astra"]
+                assert entry["models"] == ["fable", "gpt-6.3-astra"]
             elif (role, task_route) == ("architecture", "supercritical"):  # Opus plans when Fable can't run
-                assert entry["models"] == ["fable", "gpt-6.2-astra", "opus"]
+                assert entry["models"] == ["fable", "gpt-6.3-astra", "opus"]
             else:
                 assert "fable" not in entry["models"], (role, task_route)
 

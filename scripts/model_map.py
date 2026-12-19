@@ -13,6 +13,9 @@ ROUTES = ("trivial", "standard", "complex", "critical", "supercritical")
 LEGACY_KEYS = ("defaults", "codex.tiers", "codex.default_model")
 ASK_ALLOWED = {("review", "supercritical"), ("architecture", "supercritical")}
 TASK_TYPES = ("frontend", "debug", "refactor", "tests", "docs")
+# ``models.<id>.api``: "chat" generates text (chat completions); "decisions" only answers typed questions,
+# so it can serve as the decider and nothing else.
+API_KINDS = ("chat", "decisions")
 # Trivial work is handled directly: nothing routes a scout, a model review or a docs pass for it.
 # Copies of older templates still carry these rows, so they are ignored, not rejected.
 UNUSED = {("review", "trivial"), ("style_review", "trivial"), ("scout", "trivial"), ("docs", "trivial"),
@@ -52,6 +55,18 @@ def _check_row(entry: dict, where: str, models: dict, ask_ok: bool) -> None:
             raise ConfigError(f"{where} 'model_effort' for '{name}' must be one of {', '.join(EFFORTS)}")
 
 
+def _named_models(node) -> set:
+    """Every model id listed under a ``models`` key anywhere below ``node``."""
+    found = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "models" and isinstance(value, list):
+                found.update(v for v in value if isinstance(v, str))
+            else:
+                found |= _named_models(value)
+    return found
+
+
 def validate(config: dict) -> None:
     models = config.get("models")
     routing = config.get("routing")
@@ -61,6 +76,16 @@ def validate(config: dict) -> None:
         minimum = config["decider"].get("min_confidence", 0.9) if isinstance(config["decider"], dict) else None
         if isinstance(minimum, bool) or not isinstance(minimum, (int, float)) or not 0 < minimum <= 1:
             raise ConfigError("decider.min_confidence must be a number with 0 < x <= 1")
+    for name, model in models.items():
+        if not isinstance(model, dict):
+            raise ConfigError(f"models.{name} must be an object")
+        api = model.get("api", "chat")
+        if api not in API_KINDS:
+            raise ConfigError(f"models.{name}.api must be one of {', '.join(API_KINDS)}")
+        if api == "decisions":
+            for role, rows in routing.items():
+                if role != "decider" and name in _named_models(rows):
+                    raise ConfigError(f"models.{name} is a decisions model: only routing.decider may name it")
     for role in ROLES:
         if role in ("docs", "decider", "research") and role not in routing:
             continue  # configs from before these roles: docs uses style_review, the decider and research are off

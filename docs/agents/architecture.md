@@ -108,7 +108,7 @@ reviews in one chat call through `research_run.chat`.
 
 ## Decider and research
 
-`scripts/decide_route.py` is the cheap tier decider: one direct OpenRouter call on the `routing.decider` row,
+`scripts/decide_route.py` is the cheap tier decider: one direct OpenRouter call on the `routing.decider` row (`/chat/completions`, or `/decisions` for a model with `"api": "decisions"`),
 clamped to the keyword floor; exit 3 (never 42) hands classification back to the session model and marks
 nothing. It also reports `confidence`, `alternative` and `ask` (confidence below `decider.min_confidence`,
 default 0.9): the session then asks the user.

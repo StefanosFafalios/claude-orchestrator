@@ -95,11 +95,19 @@ class FakeOpenRouter:
         self.chat_body = self.answer('{"route": "standard", "reason": "fake"}')
         self.chat_delay = 0
         self.chat_requests = []
+        # ``/decisions`` (typed questions) answers ``decisions_body`` with ``decisions_status``.
+        self.decisions_status = 200
+        self.decisions_body = {"model": "fake", "answers": {}, "usage": {}}
+        self.decisions_requests = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path == "/decisions":
+                    outer.decisions_requests.append({"path": self.path, "headers": dict(self.headers),
+                                                     "body": raw.decode()})
+                    return self._send(outer.decisions_status, outer.decisions_body)
                 outer.chat_requests.append({"path": self.path, "headers": dict(self.headers),
                                             "body": raw.decode()})
                 if self.path != "/chat/completions":

@@ -131,3 +131,192 @@ https://benchlm.ai/benchmarks/terminalBench2 (snapshot 2026-11-20, not used); pr
 `GET https://openrouter.ai/api/v1/models` through `catalog.py` (278 models kept).
 
 **Spend:** none (no smoke tests; nothing changed).
+
+## 2026-12-19: swap gpt-6.2-astra for gpt-6.3-astra in the supercritical rows
+
+Approved by the owner on 2026-12-19. Added `gpt-6.3-astra` (codex `gpt-6.3-astra`, openrouter
+`openai/gpt-6.3-astra`, score 97). Replaced `gpt-6.2-astra` with it in `review.supercritical`,
+`architecture.supercritical` and `research.supercritical`. The `gpt-6.2-astra` entry is kept.
+Plugin version 0.26.1 to 0.26.2; `map_meta.reviewed` set to 2026-12-19.
+
+Evidence (retrieved 2026-12-19): Terminal-Bench 4.1 67.3 vs 62.1 for 6.2, vendor-reported
+(https://zapier.com/benchmarks/gpt6_3-astra-report); Sonar pass rate 85.29 vs 85.48 for 6.2
+(https://www.sonarsource.com/blog/openai-gpt-6-3-astra-evaluation/). The score is held at 97, equal to 6.2,
+until the Artificial Analysis composite is checked. The Codex name is not yet verified.
+Catalog: `openai/gpt-6.3-astra` is listed at blended 16.0 $/Mtok. No smoke test: the openai provider
+passed on 2026-11-19. Spend: none.
+
+## 2026-12-19: free public-leaderboard check of the candidates
+
+Method: `composite.md`. Evidence (read 2026-12-19, free): BenchLM Terminal-Bench table
+(https://benchlm.ai/benchmarks/terminalBench2, snapshot 2026-12-19); Artificial Analysis FrontierCode 2.0
+(https://artificialanalysis.ai/evaluations/frontiercode-2-0); Artificial Analysis leaderboard
+(https://artificialanalysis.ai/leaderboards/models). The Artificial Analysis coding page did not expose
+per-model values. Only comparable results were used: the Intelligence Index changed version, so it was not
+used.
+
+Composites on the comparable benchmarks:
+- `gpt-6.3-astra`: Terminal-Bench 4.1 68.18 (BenchLM official) gives 103.7; FrontierCode 2.0 48.1 gives
+  98.0; mean 100.8, composite 101 from 2 benchmarks.
+- `gpt-6.2-astra` on the same two: 62.12 gives 94.5; 49.0 gives 99.8; composite 97. On comparable public
+  results 6.3 is ahead of 6.2 by about 4 points.
+- `kimi-k3`: Terminal-Bench 4.1 23.03 (1 benchmark, not scored).
+- `qwen4-max`: Terminal-Bench 4.1 45.15 (1 benchmark, not scored).
+- `deepseek-v4-pro`: Terminal-Bench 4.1 6.67 (1 benchmark, not scored).
+- `kimi-k2.7-code`, `qwen4-35b-a3b`: no comparable Terminal-Bench 4.1 result; not scored.
+
+Decisions:
+- `gpt-6.3-astra` stays in the supercritical rows (the approved swap). The config score stays at 97: the
+  computed 101 would rank it above `fable` in `review.supercritical` under the tie rule, which the owner's
+  rule forbids (`composite.md` rule 8).
+- Not added, and the earlier Kimi and Qwen trial proposals are withdrawn: `kimi-k3`, `kimi-k2.7-code`,
+  `deepseek-v4-pro`, `qwen4-max`. Their official Terminal-Bench 4.1 results (23, 7 and 45) sit below the
+  mapped mid-tier models (`gpt-6.1-terra` 53.3, `gemini-4-hydrogen` 56.4 on the seed reference). Vendor
+  Terminal-Bench 2.1 figures of 85 to 88 use another benchmark version and were not used.
+- `qwen4-35b-a3b`: not added. No comparable public result exists, and a trial needs one.
+- Open item, not done here: the reference values need re-basing to the current benchmark versions. That
+  changes every score, so it waits for the owner.
+
+Spend: none.
+
+## 2026-12-19: re-base on current public versions
+
+Approved by the owner. Method: `composite.md`, now two benchmarks:
+- Artificial Analysis Intelligence Index, reference 62 (Claude Fable 5.2, Max), https://artificialanalysis.ai/leaderboards/models.
+  The leaderboard page names no version; the "v5.1" label comes from a related link on the FrontierCode page.
+- Terminal-Bench 4.1 official table, reference 68.18 (GPT-6.3 Astra, Codex, max), https://benchlm.ai/benchmarks/terminalBench2
+  (snapshot 2026-12-19). "Copilot Fusion" (71.21) is excluded.
+
+Reduced from five benchmarks because the others could not be read for every model (see `composite.md`).
+
+| model | Intelligence Index | Terminal-Bench 4.1 | score (was → now) |
+|---|---|---|---|
+| `fable` | 62 | 65.76 | 98 → 98 |
+| `gpt-6.3-astra` | 61 | 68.18 | 97 → 99 |
+| `opus` | 55 | 65.76 | 95 → 93 |
+| `gemini-4-carbon` | 55 (High) | 64.55 | 93 → 92 |
+| `sonnet` | 52 | 63.94 | 92 → 89 |
+| `gpt-6.2-sol` | 54 | 61.52 | 90 → 89 |
+| `gemini-4-hydrogen` | 50 | 56.36 | 84 → 82 |
+| `gpt-6.1-terra` | 47 | 53.33 | 83 → 77 |
+| `haiku` | 34 | 40.00 | 58 → 57 |
+| `gpt-6-luna` | 24 | 15.15 | 36 → 30 |
+| `gpt-6.2-astra` | not on page | 62.12 | 97 held (one benchmark; computed 91) |
+| `deepseek-v4.1-flash` (1017) | no matching snapshot (1214 shows 38) | 38.48 | 56 held (one benchmark; computed 56) |
+
+The research-only Perplexity slugs are not scored; their placeholders are unchanged.
+
+Consequences and decisions:
+- Sonnet (89) is now 4 points below Opus (93), outside the 3-point coverage tolerance. The tolerance was not
+  loosened. Opus on Claude alone at complex and critical is an accepted human-review gap, added to
+  `tests/test_route_engine.py`. The owner can revisit the tolerance.
+- `gpt-6.3-astra` (99) is above `fable` (98), but the supercritical review row keeps Fable first (owner rule).
+- Plugin version 0.26.2 to 0.26.3. The routing tests pass (104). The full suite was rerun after this change.
+
+Spend: none.
+
+## 2026-12-19: review tolerance 3 to 4 points
+
+Owner decision: reviews for Opus on Claude alone at complex and critical are automatic again. The
+coverage tolerance `SIMILAR_POINTS` in `scripts/route_engine.py` goes from 3 to 4 points. Reason: after the
+re-base, Sonnet (89) is 4 points below Opus (93). The two accepted gaps added on 2026-12-19 are removed from
+`tests/test_route_engine.py`; the Opus gap at supercritical stays, since Fable is the supercritical reviewer.
+Docs that named the tolerance were updated (`README.md`, `docs/AI_CONTEXT.md`,
+`skills/cost-aware-orchestration/references/routing-policy.md`, `.agents/skills/review-models/SKILL.md`).
+Plugin version 0.26.3 to 0.26.4. The routing and model-map tests pass (104). Spend: none.
+
+## 2026-12-19: cheap tier review and smoke test of mistralai/mistral-5-flash
+
+Owner asked whether the cheap rows (trivial, scout, style_review, docs, decider) moved with the prices and
+scores found. They did not: the two-benchmark rule in `composite.md` keeps single-benchmark models out of
+rows. The cheap candidates found on the public list (blended $/Mtok; Artificial Analysis Intelligence
+Index v5.1 when listed):
+- `mistralai/mistral-5-flash`: 0.123; index 37 (haiku is 34 at 0.20). One benchmark, not scored.
+- `mistralai/mistral-5-nano`: 0.0615; index 33. One benchmark, not scored.
+- `qwen/qwen4-35b-a3b`: 0.0525; index 24. One benchmark, not scored.
+- `deepseek/deepseek-v4.1-flash-1214`: index 38, Terminal-Bench 4.1 56.97, but 0.262 (the mapped slug is
+  `-1017` at 0.175, Terminal-Bench 4.1 38.48).
+
+Smoke test (owner-approved, 2026-12-19): `mistralai/mistral-5-flash`, read-only, one tool-calling task
+(count `.py` files in `scripts/`). It made the tool call and reported 20, which matches the directory.
+Spend: about 11k tokens, under one cent (OpenRouter list prices: $0.084/Mtok input, $0.24/Mtok output).
+This is the first Mistral provider check; the provider is now usable for later cheap-tier decisions.
+
+Decision: no row change. Mistral 5 Flash has one comparable public result, so under `composite.md` it
+cannot be scored or placed. Recommendation for the owner: accept one comparable benchmark for the cheap roles
+only (trivial, scout, style_review, docs), where a wrong pick is caught by tests and review is not run.
+That would put `mistralai/mistral-5-flash` ahead of DeepSeek V4.1 Flash (0.175) and Haiku (0.20) there.
+
+Owner approved the cheap-role exception on 2026-12-19 (`composite.md` rule 9). Applied: `mistral-5-flash`
+added (openrouter `mistralai/mistral-5-flash`, score 60 = 37 / 62 on the Intelligence Index, one benchmark).
+It is first in `implementation.trivial`, and in `scout`, `style_review` and `docs` for every route. The
+order stays cheapest first (0.123, then DeepSeek 0.175, then Haiku and Luna 0.20). The decider row is
+unchanged: its JSON reliability is not tested. Not added: `mistral-5-nano` (0.0615, index 33) and
+`qwen4-35b-a3b` (0.0525, index 24). Both need their own smoke test first (a new cheapest slug of the Mistral
+provider, and a new Qwen provider), and their index scores are below Haiku's, so the owner should decide that
+separately. Plugin version 0.26.4 to 0.26.5. Routing and model-map tests pass (104). Spend: the 2026-12-19
+Mistral smoke test only.
+
+## 2026-12-19: Mistral 5 Nano in the cheap rows, decider JSON tests, decisions-model plumbing
+
+- Nano smoke test (owner-approved, cap 5 cents): `mistralai/mistral-5-nano`, read-only, one tool call that
+  counts the `.py` files in `scripts/`. It reported 20, which matches the directory. Spend: 12,456 tokens at
+  $0.042 in / $0.12 out per Mtok, under 0.1 cent.
+- Placed `mistral-5-nano` first in `implementation.trivial` and in `scout` for every route. Score 53 =
+  33 / 62 on the Intelligence Index (one benchmark; the cheap-role exception in `composite.md` rule 9).
+  Cheapest first ($0.0615 blended). Plugin 0.26.6.
+- Decider JSON test (owner-approved, 5-cent cap per run; the 20 labelled prompts are in the scratchpad, not
+  the repo). Route = the decider's own rubric. "Critical lower" counts critical prompts answered with a
+  lower route (the dangerous direction). Supercritical prompts are excluded from the comparison because the
+  decider caps them at critical by design.
+
+  | Model | Parsed | Exact (of 20) | Critical sent lower | Spend |
+  |---|---|---|---|---|
+  | Jev (decisions endpoint, `~typesafe/jev-latest`) | 20 | 18 | 0 | $0.00022 |
+  | Haiku 5.5 | 20 | 18 | 0 | $0.0023 |
+  | DeepSeek V4.1 Flash 1017 (current row) | 20 | 18 | 0 | $0.0020 |
+  | GLM-5.3 Flash | 20 | 19 | 0 | $0.0009 |
+  | Inkling 2 Mini | 20 | 18 | 0 | $0.0014 |
+  | Mistral 5 Flash | 20 | 17 | 0 | $0.0014 |
+  | Ling 3.0 Flash | 20 | 18 | 0 | $0.0005 |
+  | HY4 Flash | 18 | 17 | 0 | $0.0013 |
+  | Mistral 5 Nano | 20 | 16 | 0 | $0.0008 |
+  | Qwen4 35B A3B | 20 | 16 | 1 (to trivial) | $0.0012 |
+  | Ling 3.1 Flash | 20 | 18 | 1 (to trivial) | $0.0024 |
+  | DeepSeek V4 Flash | 20 | 16 | 1 (to complex) | $0.0017 |
+  | GPT-5 nano | 20 | 14 | 3 | $0.0021 |
+  | Qwen 3.7 Flash | 4 | 4 | not comparable | $0.0025 |
+
+  Qwen 3.7 Flash is out: 16 of 20 answers were not JSON. Jev also got the supercritical prompts as
+  complex or critical, which the cap maps to critical anyway.
+- Jev on `/chat/completions` returns HTTP 400: the model is a decisions model. Plumbing added (plugin
+  0.26.7): `models.<id>.api` is `chat` (default) or `decisions`. A decisions model is asked the typed route
+  (choice) and needs-research (noul) questions on `/api/v1/decisions`, and it may be listed only in
+  `routing.decider`. Its answer fills the same fields as a chat answer.
+- Index check: Artificial Analysis Decision Index v2.1 (decision models: tool calling, document extraction,
+  decision invariance). Only Jev's value (66, median 69) is in the page text; the other candidates' values
+  are in charts and could not be read. It cannot rank the candidates yet.
+- Decider row: unchanged. Two open choices for the owner: (1) put Jev first (cheapest per call, top on our
+  labelled set, alias not pinned); (2) GLM-5.3 Flash as the cheap chat option (17 of 18 non-supercritical,
+  one standard prompt sent to trivial). Both fail the two-benchmark rule for the decider as written.
+
+## 2026-12-19: decider row set to Jev, then GLM-5.3 Flash (owner approved)
+
+- Owner approved (2026-12-19) `decider.standard` = `jev` (decisions model) then `glm-5.3-flash`, and the
+  one-benchmark exception for the decider row, added to `composite.md` rule 9 with the test bar: at least
+  19 of 20 parsed answers and no critical prompt answered lower.
+- `jev`: `api: "decisions"`, openrouter `~typesafe/jev-latest` (the alias is not pinned: its behaviour can
+  change without notice). Score 96 = AA Decision Index 66 / its median 69, not comparable with the
+  Intelligence Index scores. Passed the test: 20 of 20 typed answers, 18 of 18 non-supercritical, no
+  critical prompt answered lower, spend $0.00022.
+- `glm-5.3-flash`: openrouter `z-ai/glm-5.3-flash`, score 42 = Intelligence Index 26 / 62. Passed the test:
+  20 of 20 parsed, 17 of 18 non-supercritical, no critical prompt answered lower, one standard prompt sent
+  to trivial. Spend about $0.0009.
+- Haiku and DeepSeek V4.1 Flash 1017 leave the decider row; they remain in the other rows.
+- Plugin 0.26.8.
+
+- Review of the decisions path (2026-12-19): the `noul` question type is accepted by the live API (the Jev
+  run above used it and all 20 answers parsed). The decisions path now also asks for the task type, so
+  per-type rows apply, and a boolean research value is no longer read as a flag. Known limit: if the Jev call
+  fails, the decider exits 3 and the session model classifies; GLM is not tried. A retry on the next model
+  of the row would need model-level exclusion in the router and is not built yet.
