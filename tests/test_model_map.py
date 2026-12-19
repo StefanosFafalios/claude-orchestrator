@@ -99,7 +99,7 @@ def test_legacy_project_keys_are_reported_not_fatal(write_config):
 
 def test_decider_row_is_optional_and_single():
     template = json.loads(TEMPLATE.read_text())
-    assert template["routing"]["decider"] == {"standard": {"models": ["deepseek-v4.1-flash", "haiku"], "effort": "low"}}
+    assert template["routing"]["decider"] == {"standard": {"models": ["jev", "glm-5.3-flash"], "effort": "low"}}
     assert row(template, "decider", "critical") == template["routing"]["decider"]["standard"]
     del template["routing"]["decider"]
     validate(template)  # configs from before the decider simply have none
@@ -113,3 +113,17 @@ def test_research_rows_are_optional_and_trivial_is_unused(write_config):
     assert engine_name(template, "sonar-deep-research", "openrouter") == "perplexity/sonar-deep-research"
     del template["routing"]["research"]
     validate(template)  # configs from before research simply never research
+
+
+def test_decisions_model_only_in_the_decider_row(config):
+    config = json.loads(json.dumps(config))
+    config["models"]["haiku"]["api"] = "decisions"
+    with pytest.raises(ConfigError, match="only routing.decider"):
+        validate(config)
+
+
+def test_unknown_api_kind_is_rejected(config):
+    config = json.loads(json.dumps(config))
+    config["models"]["haiku"]["api"] = "batch"
+    with pytest.raises(ConfigError, match="api must be one of"):
+        validate(config)

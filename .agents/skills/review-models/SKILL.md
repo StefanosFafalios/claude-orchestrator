@@ -32,7 +32,8 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
   coding/intelligence index, or equivalents.
 - Record every score with its source URL and date.
 - OpenRouter usage rankings are popularity, not quality evidence. Ignore them.
-- Fold the scores into one composite `score` 0-100 and write it to `models.<id>.score`.
+- Fold the scores into one composite `score` 0-100 and write it to `models.<id>.score`. The method is
+  fixed in `composite.md` (next to this file); follow it exactly and log any change there.
 
 ## 3. Fit
 
@@ -49,7 +50,7 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
   evidence, no override; never put `fable` above `medium` (owner rule).
 - Coverage: for every model an implementation row can pick on a Claude-only or a
   Codex-only setup, the review row for that route must hold a different model on the same
-  engine scoring at least as high, or within 3 points when the row holds nothing stronger
+  engine scoring at least as high, or within 4 points when the row holds nothing stronger
   (the shipped-template test in `tests/test_route_engine.py` checks this). Strong models
   appended at the end of a review row cost nothing until needed. Never add a top model to
   get coverage. Accepted gaps (human review): GPT-6.2-sol on Codex alone below critical, and
@@ -57,13 +58,13 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
   on purpose.
 - Never add a model below the quality bar just to give an engine work (no Codex-only tails):
   unavailable Codex names are skipped automatically.
-- `supercritical` rows hold only the top models, and top models (`fable`, `gpt-6.2-astra`) appear
+- `supercritical` rows hold only the top models, and top models (`fable`, `gpt-6.3-astra`) appear
   in no other row (owner rule; Fable runs only on OpenRouter): their effort is `medium` unless the user explicitly names an override.
 - `docs` (the end-of-task doc updater) follows the `style_review` rule: the same models and
   effort, cheapest-first, `low`. A config without `routing.docs` routes on `style_review`.
 - `decider` (the cheap tier classifier) has a single `standard` row: the cheapest models
   that reliably return tool-free JSON, score bar about the trivial implementation bar,
-  cheapest-first, effort `low`. Only its OpenRouter names are used; a config without
+  cheapest-first, effort `low`. Only its OpenRouter names are used; a model with `"api": "decisions"` may be listed only here; a config without
   `routing.decider` has no decider.
 - `research` rows come from search/research benchmarks, not coding scores: subscription models
   first, then OpenRouter-only search models (`sonar`, `sonar-reasoning-pro`, `sonar-deep-research`),

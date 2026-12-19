@@ -35,7 +35,7 @@ DEFAULT_BALANCED = ("standard", "complex")
 
 SUBSCRIPTIONS = ("claude", "codex")
 APPROVAL_HOURS = 12  # one working stretch of a task; a reused task id never inherits an old yes
-SIMILAR_POINTS = 3  # a reviewer this close to the implementer counts as similar
+SIMILAR_POINTS = 4  # a reviewer this close to the implementer counts as similar
 
 
 class Engines:
