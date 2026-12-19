@@ -25,7 +25,7 @@ The engines are `claude`, `codex` and `openrouter`. An engine disabled in `engin
 
 | Route | Typical work | Model / effort |
 |---|---|---|
-| trivial | lookup, typo, rename, formatting, one-file edit, explanation | haiku / low |
+| trivial | lookup, typo, rename, formatting, one-file edit, explanation | cheapest model in the trivial row / low |
 | standard | feature work, tests, docs, focused refactor | sonnet / medium |
 | complex | multi-file investigation, debugging, architecture, unknown root cause | sonnet / high, escalate to opus / high only if needed |
 | critical | production, security, migrations, auth/payment changes, irreversible or high blast-radius work | opus / high for planning and review |
@@ -37,7 +37,7 @@ The model classifies with the full conversation and rubric. The hook supplies pe
 routes and a keyword safety floor covering only the literal prompt text; never choose below
 that floor. When OpenRouter is set up, healthy and within budget, a cheap model on the
 `routing.decider` row classifies the prompt first (`decide_route.py`, clamped to the keyword
-floor and capped at `critical`: a `supercritical` answer is only a suggestion in its reason). It sees only the prompt, so its route is a further floor: the session model raises it
+floor and capped at `critical`: a `supercritical` answer is only a suggestion in its reason). The decider may be a chat model or a `"decisions"` model (`models.<id>.api`); both return the same route, confidence and alternative. It sees only the prompt, so its route is a further floor: the session model raises it
 from conversation context, never lowers it, and an approval keeps the approved tier. Its exit 3
 on any failure returns classification to the session model. When it reports `ask: true`
 (confidence below `decider.min_confidence`), the session asks the user to choose between its

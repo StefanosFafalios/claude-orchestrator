@@ -186,6 +186,12 @@
         "openrouter": "mistralai/mistral-5-flash"
       }
     },
+    "mistral-5-nano": {
+      "score": 53,
+      "engines": {
+        "openrouter": "mistralai/mistral-5-nano"
+      }
+    },
     "gpt-6-luna": {
       "score": 30,
       "engines": {
@@ -210,12 +216,26 @@
       "engines": {
         "openrouter": "perplexity/sonar-deep-research"
       }
+    },
+    "jev": {
+      "score": 96,
+      "api": "decisions",
+      "engines": {
+        "openrouter": "~typesafe/jev-latest"
+      }
+    },
+    "glm-5.3-flash": {
+      "score": 42,
+      "engines": {
+        "openrouter": "z-ai/glm-5.3-flash"
+      }
     }
   },
   "routing": {
     "implementation": {
       "trivial": {
         "models": [
+          "mistral-5-nano",
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
@@ -330,6 +350,7 @@
     "scout": {
       "standard": {
         "models": [
+          "mistral-5-nano",
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
@@ -339,6 +360,7 @@
       },
       "complex": {
         "models": [
+          "mistral-5-nano",
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
@@ -348,6 +370,7 @@
       },
       "critical": {
         "models": [
+          "mistral-5-nano",
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
@@ -357,6 +380,7 @@
       },
       "supercritical": {
         "models": [
+          "mistral-5-nano",
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
@@ -478,8 +502,8 @@
     "decider": {
       "standard": {
         "models": [
-          "deepseek-v4.1-flash",
-          "haiku"
+          "jev",
+          "glm-5.3-flash"
         ],
         "effort": "low"
       }

@@ -68,8 +68,25 @@ def usable(config: dict, state: dict) -> bool:
     return True
 
 
-def decide(prompt: str, config: dict, state: dict) -> dict:
-    picked = decider_route(config, state)
+# The rubric as typed criteria for a decisions model (OpenRouter /api/v1/decisions).
+DECISION_CRITERIA = {
+    "trivial": "conversational, git/commit/push, one-line or config edits",
+    "standard": "a well-defined change in a few files",
+    "complex": "multi-component, unclear root cause, design work",
+    "critical": "security, auth, data/schema, payments, production, irreversible actions",
+    "supercritical": "needs frontier reasoning beyond known solutions (top model plans and reviews; never implements)",
+}
+
+
+def _post(config: dict, path: str, body: dict) -> dict:
+    key = os.environ[config["openrouter"]["key_env"]]
+    request = urllib.request.Request(ob.api_base() + path, data=json.dumps(body).encode("utf-8"),
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _chat_answer(picked: dict, prompt: str, config: dict) -> dict:
     body = {
         "model": picked["model"],
         "messages": [{"role": "system", "content": INSTRUCTIONS},
@@ -78,15 +95,46 @@ def decide(prompt: str, config: dict, state: dict) -> dict:
         "temperature": 0,
         "reasoning": {"effort": picked["effort"]},
     }
-    key = os.environ[config["openrouter"]["key_env"]]
-    request = urllib.request.Request(ob.api_base() + "/chat/completions", data=json.dumps(body).encode("utf-8"),
-                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        choice = json.loads(response.read().decode("utf-8"))["choices"][0]
+    choice = _post(config, "/chat/completions", body)["choices"][0]
     content = choice["message"].get("content")
     if not isinstance(content, str) or "{" not in content:
         raise Fallback(f"the decider gave no answer (finish_reason {choice.get('finish_reason')})")
-    answer = json.loads(content[content.index("{"):content.rindex("}") + 1])
+    return json.loads(content[content.index("{"):content.rindex("}") + 1])
+
+
+def _decisions_answer(picked: dict, prompt: str, config: dict) -> dict:
+    """The fields a chat answer gives, read from the typed answers of a decisions model."""
+    body = {
+        "model": picked["model"],
+        "state": redact(prompt)[:MAX_PROMPT_CHARS],
+        "questions": {
+            "route": {"type": "choice", "criteria": DECISION_CRITERIA,
+                      "instructions": f"Classify the coding task in the state into one tier. {RUBRIC}"},
+            "needs_research": {"type": "noul",
+                               "instructions": "True only if the task needs outside knowledge, such as docs or recent facts."},
+        },
+    }
+    answers = _post(config, "/decisions", body).get("answers")
+    answers = answers if isinstance(answers, dict) else {}
+    route_answer = answers.get("route") if isinstance(answers.get("route"), dict) else {}
+    if route_answer.get("type") != "choice" or not isinstance(route_answer.get("choice"), str):
+        raise Fallback(f"the decisions model gave no route answer ({route_answer.get('type', 'none')})")
+    decided = route_answer["choice"]
+    probabilities = route_answer.get("probabilities") if isinstance(route_answer.get("probabilities"), dict) else {}
+    rivals = sorted(((p, k) for k, p in probabilities.items()
+                     if k != decided and isinstance(p, (int, float)) and not isinstance(p, bool)), reverse=True)
+    research = answers.get("needs_research") if isinstance(answers.get("needs_research"), dict) else {}
+    needs = research.get("type") == "noul" and isinstance(research.get("noul"), (int, float)) and research["noul"] >= 0.5
+    return {"route": decided, "confidence": route_answer.get("confidence"),
+            "alternative": rivals[0][1] if rivals else None, "reason": "typed answer", "needs_research": needs}
+
+
+def decide(prompt: str, config: dict, state: dict) -> dict:
+    picked = decider_route(config, state)
+    if config["models"].get(picked["canonical_model"], {}).get("api") == "decisions":
+        answer = _decisions_answer(picked, prompt, config)
+    else:
+        answer = _chat_answer(picked, prompt, config)
     decided = answer.get("route")
     if decided not in ROUTES:
         raise Fallback(f"invalid route {decided!r}")

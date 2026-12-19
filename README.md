@@ -337,6 +337,9 @@ models per role (implementation, review, scout, style review, architecture, docs
 and tier, with an effort. Every listed model clears that tier's bar, so work is split by
 headroom across the engines that can serve one. Because identity is per model, not per
 engine, "same model" and "at least as capable" are decided correctly across engines.
+A model entry may set `"api": "decisions"` when its OpenRouter endpoint answers typed questions
+(`/api/v1/decisions`, for example `typesafe/jev-latest`) instead of chat completions; such a model
+can only be listed in `routing.decider`, and the default `"chat"` is for every text-generating model.
 Override any row in your project config. The shipped defaults are a starting point, not a
 requirement. Maintainers refresh them with the repo-only `review-models` skill
 (`.agents/skills/review-models/`, linked from `.claude/skills/`), which is not shipped with the plugin.

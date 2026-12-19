@@ -43,7 +43,10 @@ page, and the Terminal-Bench 4.0 table is no longer shown on the Artificial Anal
    docs rows, a model with one comparable benchmark may be placed. Its score is that benchmark alone, by the
    same formula (`result / reference * 100`), and the log says "one benchmark". Such scores are not comparable
    with two-benchmark scores, so these rows keep the cheapest-first order and use score only to break price
-   ties. The decider row keeps the two-benchmark rule; its JSON reliability is a separate check.
+   ties. The decider row may place a model with one comparable benchmark only after it passes the labelled decider
+   test (owner decision, 2026-12-19): at least 19 of 20 parsed answers and no critical prompt answered with a
+   lower route. The log records the test. A decisions model (`api: decisions`) is scored from its own index
+   against that index's median (value / median * 100); its score is not comparable with the Intelligence Index.
 
 ## Recording
 

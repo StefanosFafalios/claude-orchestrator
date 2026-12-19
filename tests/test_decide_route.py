@@ -156,3 +156,47 @@ def test_reasoning_that_uses_every_token_is_a_clear_fallback(project, write_conf
     code, out, err = decide(project, "migrate the setup flow")
     assert code == 3 and out == ""
     assert "no answer (finish_reason length)" in err and "NoneType" not in err
+
+
+JEV = {"jev": {"score": 66, "api": "decisions", "engines": {"openrouter": "typesafe/jev-latest"}}}
+JEV_ROUTING = {"decider": {"standard": {"models": ["jev"], "effort": "low"}}}
+
+
+def test_decisions_model_answers_typed_questions(project, write_config, monkeypatch, fake_openrouter):
+    """A decisions model is asked typed questions on /decisions, never a chat completion."""
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_body = {"model": "typesafe/jev-latest", "answers": {
+        "route": {"type": "choice", "choice": "complex", "confidence": 0.8,
+                  "probabilities": {"complex": 0.8, "standard": 0.15, "trivial": 0.05}},
+        "needs_research": {"type": "noul", "noul": 0.1, "confidence": 0.9}}}
+    code, out, err = decide(project, "add a retry to the HTTP client")
+    assert code == 0, err
+    result = json.loads(out)
+    assert (result["route"], result["model"]) == ("complex", "typesafe/jev-latest")
+    assert result["alternative"] == "standard" and result["ask"] is True  # 0.8 < 0.9 with a rival: ask
+    assert result["needs_research"] is False
+    assert fake_openrouter.chat_requests == []
+    request = json.loads(fake_openrouter.decisions_requests[0]["body"])
+    assert request["state"] == "add a retry to the HTTP client" and "messages" not in request
+    route_question = request["questions"]["route"]
+    assert route_question["type"] == "choice" and set(route_question["criteria"]) == {
+        "trivial", "standard", "complex", "critical", "supercritical"}
+
+
+def test_decisions_refusal_falls_back(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_body = {"model": "typesafe/jev-latest", "answers": {
+        "route": {"type": "refusal", "reason": "declined"}}}
+    code, _, _ = decide(project, "anything")
+    assert code == 3
+
+
+def test_decisions_model_needs_research_from_the_noul_answer(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_body = {"model": "typesafe/jev-latest", "answers": {
+        "route": {"type": "choice", "choice": "standard", "confidence": 0.95,
+                  "probabilities": {"standard": 0.95, "complex": 0.05}},
+        "needs_research": {"type": "noul", "noul": 0.7, "confidence": 0.8}}}
+    code, out, _ = decide(project, "add the new API version")
+    result = json.loads(out)
+    assert code == 0 and result["needs_research"] is True and result["ask"] is False

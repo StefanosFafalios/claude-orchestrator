@@ -256,3 +256,61 @@ unchanged: its JSON reliability is not tested. Not added: `mistral-5-nano` (0.06
 provider, and a new Qwen provider), and their index scores are below Haiku's, so the owner should decide that
 separately. Plugin version 0.26.4 to 0.26.5. Routing and model-map tests pass (104). Spend: the 2026-12-19
 Mistral smoke test only.
+
+## 2026-12-19: Mistral 5 Nano in the cheap rows, decider JSON tests, decisions-model plumbing
+
+- Nano smoke test (owner-approved, cap 5 cents): `mistralai/mistral-5-nano`, read-only, one tool call that
+  counts the `.py` files in `scripts/`. It reported 20, which matches the directory. Spend: 12,456 tokens at
+  $0.042 in / $0.12 out per Mtok, under 0.1 cent.
+- Placed `mistral-5-nano` first in `implementation.trivial` and in `scout` for every route. Score 53 =
+  33 / 62 on the Intelligence Index (one benchmark; the cheap-role exception in `composite.md` rule 9).
+  Cheapest first ($0.0615 blended). Plugin 0.26.6.
+- Decider JSON test (owner-approved, 5-cent cap per run; the 20 labelled prompts are in the scratchpad, not
+  the repo). Route = the decider's own rubric. "Critical lower" counts critical prompts answered with a
+  lower route (the dangerous direction). Supercritical prompts are excluded from the comparison because the
+  decider caps them at critical by design.
+
+  | Model | Parsed | Exact (of 20) | Critical sent lower | Spend |
+  |---|---|---|---|---|
+  | Jev (decisions endpoint, `~typesafe/jev-latest`) | 20 | 18 | 0 | $0.00022 |
+  | Haiku 5.5 | 20 | 18 | 0 | $0.0023 |
+  | DeepSeek V4.1 Flash 1017 (current row) | 20 | 18 | 0 | $0.0020 |
+  | GLM-5.3 Flash | 20 | 19 | 0 | $0.0009 |
+  | Inkling 2 Mini | 20 | 18 | 0 | $0.0014 |
+  | Mistral 5 Flash | 20 | 17 | 0 | $0.0014 |
+  | Ling 3.0 Flash | 20 | 18 | 0 | $0.0005 |
+  | HY4 Flash | 18 | 17 | 0 | $0.0013 |
+  | Mistral 5 Nano | 20 | 16 | 0 | $0.0008 |
+  | Qwen4 35B A3B | 20 | 16 | 1 (to trivial) | $0.0012 |
+  | Ling 3.1 Flash | 20 | 18 | 1 (to trivial) | $0.0024 |
+  | DeepSeek V4 Flash | 20 | 16 | 1 (to complex) | $0.0017 |
+  | GPT-5 nano | 20 | 14 | 3 | $0.0021 |
+  | Qwen 3.7 Flash | 4 | 4 | not comparable | $0.0025 |
+
+  Qwen 3.7 Flash is out: 16 of 20 answers were not JSON. Jev also got the supercritical prompts as
+  complex or critical, which the cap maps to critical anyway.
+- Jev on `/chat/completions` returns HTTP 400: the model is a decisions model. Plumbing added (plugin
+  0.26.7): `models.<id>.api` is `chat` (default) or `decisions`. A decisions model is asked the typed route
+  (choice) and needs-research (noul) questions on `/api/v1/decisions`, and it may be listed only in
+  `routing.decider`. Its answer fills the same fields as a chat answer.
+- Index check: Artificial Analysis Decision Index v2.1 (decision models: tool calling, document extraction,
+  decision invariance). Only Jev's value (66, median 69) is in the page text; the other candidates' values
+  are in charts and could not be read. It cannot rank the candidates yet.
+- Decider row: unchanged. Two open choices for the owner: (1) put Jev first (cheapest per call, top on our
+  labelled set, alias not pinned); (2) GLM-5.3 Flash as the cheap chat option (17 of 18 non-supercritical,
+  one standard prompt sent to trivial). Both fail the two-benchmark rule for the decider as written.
+
+## 2026-12-19: decider row set to Jev, then GLM-5.3 Flash (owner approved)
+
+- Owner approved (2026-12-19) `decider.standard` = `jev` (decisions model) then `glm-5.3-flash`, and the
+  one-benchmark exception for the decider row, added to `composite.md` rule 9 with the test bar: at least
+  19 of 20 parsed answers and no critical prompt answered lower.
+- `jev`: `api: "decisions"`, openrouter `~typesafe/jev-latest` (the alias is not pinned: its behaviour can
+  change without notice). Score 96 = AA Decision Index 66 / its median 69, not comparable with the
+  Intelligence Index scores. Passed the test: 20 of 20 typed answers, 18 of 18 non-supercritical, no
+  critical prompt answered lower, spend $0.00022.
+- `glm-5.3-flash`: openrouter `z-ai/glm-5.3-flash`, score 42 = Intelligence Index 26 / 62. Passed the test:
+  20 of 20 parsed, 17 of 18 non-supercritical, no critical prompt answered lower, one standard prompt sent
+  to trivial. Spend about $0.0009.
+- Haiku and DeepSeek V4.1 Flash 1017 leave the decider row; they remain in the other rows.
+- Plugin 0.26.8.
