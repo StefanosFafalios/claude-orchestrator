@@ -200,3 +200,25 @@ def test_decisions_model_needs_research_from_the_noul_answer(project, write_conf
     code, out, _ = decide(project, "add the new API version")
     result = json.loads(out)
     assert code == 0 and result["needs_research"] is True and result["ask"] is False
+
+
+def test_decisions_type_and_bearer_auth(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_body = {"model": "typesafe/jev-latest", "answers": {
+        "route": {"type": "choice", "choice": "standard", "confidence": 0.95,
+                  "probabilities": {"standard": 0.95, "trivial": 0.05}},
+        "type": {"type": "choice", "choice": "frontend"},
+        "needs_research": {"type": "noul", "noul": True, "confidence": 0.9}}}
+    code, out, _ = decide(project, "add a retry to the HTTP client")
+    result = json.loads(out)
+    assert code == 0 and result["type"] == "frontend"
+    # a boolean is not a probability: it must not count as a research flag
+    assert result["needs_research"] is False
+    assert fake_openrouter.decisions_requests[0]["headers"]["Authorization"] == f"Bearer {KEY}"
+
+
+def test_decisions_http_error_falls_back(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
+    fake_openrouter.decisions_status = 500
+    code, _, _ = decide(project, "add a retry to the HTTP client")
+    assert code == 3

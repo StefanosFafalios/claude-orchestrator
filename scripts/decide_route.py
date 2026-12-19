@@ -76,6 +76,14 @@ DECISION_CRITERIA = {
     "critical": "security, auth, data/schema, payments, production, irreversible actions",
     "supercritical": "needs frontier reasoning beyond known solutions (top model plans and reviews; never implements)",
 }
+DECISION_TYPES = {
+    "frontend": "user interface or client-side code",
+    "debug": "finding or fixing a bug",
+    "refactor": "restructuring code without changing behaviour",
+    "tests": "writing or fixing tests",
+    "docs": "documentation",
+    "general": "anything else",
+}
 
 
 def _post(config: dict, path: str, body: dict) -> dict:
@@ -110,6 +118,8 @@ def _decisions_answer(picked: dict, prompt: str, config: dict) -> dict:
         "questions": {
             "route": {"type": "choice", "criteria": DECISION_CRITERIA,
                       "instructions": f"Classify the coding task in the state into one tier. {RUBRIC}"},
+            "type": {"type": "choice", "criteria": DECISION_TYPES,
+                     "instructions": "Pick the kind of coding work the state asks for."},
             "needs_research": {"type": "noul",
                                "instructions": "True only if the task needs outside knowledge, such as docs or recent facts."},
         },
@@ -124,9 +134,12 @@ def _decisions_answer(picked: dict, prompt: str, config: dict) -> dict:
     rivals = sorted(((p, k) for k, p in probabilities.items()
                      if k != decided and isinstance(p, (int, float)) and not isinstance(p, bool)), reverse=True)
     research = answers.get("needs_research") if isinstance(answers.get("needs_research"), dict) else {}
-    needs = research.get("type") == "noul" and isinstance(research.get("noul"), (int, float)) and research["noul"] >= 0.5
+    value = research.get("noul")
+    needs = research.get("type") == "noul" and isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0.5
+    kind = answers.get("type") if isinstance(answers.get("type"), dict) else {}
     return {"route": decided, "confidence": route_answer.get("confidence"),
-            "alternative": rivals[0][1] if rivals else None, "reason": "typed answer", "needs_research": needs}
+            "alternative": rivals[0][1] if rivals else None, "reason": "typed answer", "needs_research": needs,
+            "type": kind.get("choice") if kind.get("type") == "choice" else None}
 
 
 def decide(prompt: str, config: dict, state: dict) -> dict:

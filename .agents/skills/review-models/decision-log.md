@@ -314,3 +314,9 @@ Mistral smoke test only.
   to trivial. Spend about $0.0009.
 - Haiku and DeepSeek V4.1 Flash 1017 leave the decider row; they remain in the other rows.
 - Plugin 0.26.8.
+
+- Review of the decisions path (2026-12-19): the `noul` question type is accepted by the live API (the Jev
+  run above used it and all 20 answers parsed). The decisions path now also asks for the task type, so
+  per-type rows apply, and a boolean research value is no longer read as a flag. Known limit: if the Jev call
+  fails, the decider exits 3 and the session model classifies; GLM is not tried. A retry on the next model
+  of the row would need model-level exclusion in the router and is not built yet.

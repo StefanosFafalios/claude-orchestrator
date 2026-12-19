@@ -105,7 +105,8 @@ class FakeOpenRouter:
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if self.path == "/decisions":
-                    outer.decisions_requests.append({"path": self.path, "body": raw.decode()})
+                    outer.decisions_requests.append({"path": self.path, "headers": dict(self.headers),
+                                                     "body": raw.decode()})
                     return self._send(outer.decisions_status, outer.decisions_body)
                 outer.chat_requests.append({"path": self.path, "headers": dict(self.headers),
                                             "body": raw.decode()})
