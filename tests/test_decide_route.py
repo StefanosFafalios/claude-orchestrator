@@ -220,5 +220,12 @@ def test_decisions_type_and_bearer_auth(project, write_config, monkeypatch, fake
 def test_decisions_http_error_falls_back(project, write_config, monkeypatch, fake_openrouter):
     enable_decider(write_config, monkeypatch, models=JEV, routing=JEV_ROUTING)
     fake_openrouter.decisions_status = 500
-    code, _, _ = decide(project, "add a retry to the HTTP client")
-    assert code == 3
+    code, _, err = decide(project, "add a retry to the HTTP client")
+    assert code == 3 and "GitHub issue" in err and "github.com/StefanosFafalios/claude-orchestrator/issues" in err
+
+
+def test_chat_decider_failure_does_not_ask_for_an_issue(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch)
+    fake_openrouter.chat_body = fake_openrouter.answer('{"route": "huge", "reason": "x"}')
+    code, _, err = decide(project, "add a button")
+    assert code == 3 and "GitHub issue" not in err

@@ -39,6 +39,15 @@ class Fallback(Exception):
     """The decider cannot answer; the session model classifies instead."""
 
 
+class JevFailure(Fallback):
+    """A decisions model call failed: the owner should report it on this project."""
+
+
+# The plugin's own repository: the Jev fix belongs there, whatever project is being orchestrated.
+ISSUE_HINT = ("The Jev decider failed: open a GitHub issue for the fix at "
+              "https://github.com/StefanosFafalios/claude-orchestrator/issues")
+
+
 def decider_route(config: dict, state: dict) -> dict:
     """The routed decider model on OpenRouter; raises ``Fallback`` when it cannot run."""
     if not engine_enabled(config, "openrouter"):
@@ -145,7 +154,10 @@ def _decisions_answer(picked: dict, prompt: str, config: dict) -> dict:
 def decide(prompt: str, config: dict, state: dict) -> dict:
     picked = decider_route(config, state)
     if config["models"].get(picked["canonical_model"], {}).get("api") == "decisions":
-        answer = _decisions_answer(picked, prompt, config)
+        try:
+            answer = _decisions_answer(picked, prompt, config)
+        except Exception as exc:  # noqa: BLE001 - any failure of the Jev call is reported as one
+            raise JevFailure(redact(str(exc))[:300]) from exc
     else:
         answer = _chat_answer(picked, prompt, config)
     decided = answer.get("route")
@@ -205,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config()
         result = decide(prompt, config, load_synced_state(config))
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - advisory: every failure (even a bad flag) hands classification back
-        print(f"fallback: session model classifies ({redact(str(exc))[:300]})", file=sys.stderr)
+        hint = f" {ISSUE_HINT}" if isinstance(exc, JevFailure) else ""
+        print(f"fallback: session model classifies ({redact(str(exc))[:300]}).{hint}", file=sys.stderr)
         return 3
     print(json.dumps(result))
     return 0
