@@ -12,7 +12,10 @@ never mention them again in this run.
 
 1. **Python**: `python3 --version` (3.11+ recommended, 3.8+ works).
 
-2. **Engines**: run `command -v codex`, and `codex login status` only when it is installed. Then ask one
+2. **Engines**: run `command -v codex`, and `codex login status` only when it is installed. If
+   `OPENROUTER_API_KEY` is set (check with `[ -n "$OPENROUTER_API_KEY" ]` only, never print it) and Codex is
+   missing, say before the question that OpenRouter's non-Anthropic models need the Codex CLI (no login; Anthropic
+   models such as Fable need only the key), and offer `npm install -g @openai/codex` now. Then ask one
    question, offering only what this machine supports:
    - **Claude only** (always offered; the default when Codex is not installed): no further engine checks.
    - **Claude and Codex** (only when Codex is installed): the Codex subscription needs a login. If it is not logged
