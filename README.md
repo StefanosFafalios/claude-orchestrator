@@ -3,96 +3,46 @@
 A Claude Code plugin (`cost-aware-orchestrator`) that makes Claude Code spend tokens
 and quota deliberately:
 
-- **Cost-aware routing**: each task is classified as trivial, standard, complex,
-  critical or supercritical by the main model using conversation context and a keyword safety floor, then routed to the
-  cheapest sufficient Claude model and effort.
-- **Tiered subagents**: `scout` (haiku/low), `implementer` (sonnet/medium),
-  `architect` (opus/high), `reviewer` (sonnet/medium), `style-reviewer` (haiku/low), `doc-updater`
-  (haiku/low) and `researcher` (sonnet/medium). The review agent was called `verifier` before
-  0.18.0: permission rules naming `cost-aware-orchestrator:verifier` must use `reviewer`.
+- **Five task types**: every task is classified as **trivial, standard, complex, critical or
+  supercritical**, and each type runs its own pipeline: which helpers run, which model implements,
+  which model reviews, and whether the docs are updated afterwards. See [Task types](#task-types).
+- **Cost-aware routing**: each task goes to the cheapest model and effort that is sufficient for its
+  type. The main model classifies it from the conversation, with a keyword safety floor.
+- **Claude Code alone is enough**: with only Claude Code, every role runs on Claude models. Codex and
+  OpenRouter are optional extra engines, and setup skips them unless you choose them.
+- **Tiered subagents**: `scout` (haiku/low), `implementer` (sonnet/medium by default),
+  `architect` (opus/high), `reviewer`, `style-reviewer` (haiku/low), `doc-updater` (haiku/low)
+  and `researcher`. The review agent was called `verifier` before 0.18.0: permission rules naming
+  `cost-aware-orchestrator:verifier` must use `reviewer`.
 - **One call per step**: `scripts/orchestrate.py step` routes a step, runs it on Codex or
   OpenRouter (falling back on a limit), keeps the full output on disk and returns about ten
   lines of JSON; Claude steps come back as the agent call to launch.
-- **Split plans**: when the architect splits work into tasks, `orchestrate.py plan` checks the
-  list and stores it; each task runs at its own tier (down to standard), one after another, and
+- **Split plans**: when the architect splits a planned task into sub-tasks, `orchestrate.py plan` checks
+  the list and stores it; each sub-task runs at its own tier (down to standard), one after another, and
   one review at the overall tier checks the whole change.
-- **Three engines**: Claude, plus optional Codex (your local Codex CLI) and optional
-  OpenRouter (pay-per-token, under a yearly allowance you choose; off by default).
-- **Quota fallback**: when an engine is near or at its limit, the remaining work goes
-  to another usable engine.
-- **Capability-based review**: the reviewer is the cheapest model in the task's review
-  row that is at least as capable as the implementer (or within 4 points when the row has
-  none stronger), on any engine, and never the exact same model. Trivial tasks get no model review; tests and lint gate them.
-- **Resumable handoffs**: the replacement engine gets a handoff listing completed work
-  under `## Do not redo`, never the original broad prompt.
-- **Automatic activation**: on every prompt, a local hook injects a rubric, safety floor and
-  per-tier routes; the main model classifies using the whole conversation. A broadly scoped skill backs it up.
-  You don't need a slash command. Subagent reports are not re-classified.
-  Written plans, including Superpowers plans, are routed per task during execution.
+- **Quota fallback**: when an engine is near or at its limit, the remaining work goes to another usable
+  engine through a resumable handoff.
+- **Capability-based review**: the reviewer is the cheapest model in the task's review row that is at
+  least as capable as the implementer (or within 4 points when the row has none stronger), and never the
+  model that implemented.
+- **Optional docs sync**: a Stop hook flags instruction docs that a change left stale, and a cheap
+  `doc-updater` pass can fix them after each task. Setup asks whether you want either.
+- **Usage tracking**: reads remaining Claude, Codex and OpenRouter quota from local files (status line
+  input, Codex session logs, OpenRouter spend cache) and routes before an engine runs out.
 
-- **Usage tracking**: reads remaining Claude, Codex and OpenRouter quota from local
-  files (status line input, Codex session logs, OpenRouter spend cache) and routes before an engine runs out.
-
-No API keys, OAuth tokens or secrets are stored. Network access only happens through
-your local `claude` and `codex` CLIs and, when you enable OpenRouter, the OpenRouter
-runner, setup and status commands (hooks never use the network).
-
-## How it works
-
-On every prompt a local hook reads quota state and supplies per-tier routes and a keyword
-safety floor. The model classifies using the rubric and conversation, then follows the selected route.
-With OpenRouter set up, healthy and within budget, the hook instead has the model save the prompt
-to a file with the Write tool and run `decide_route.py --prompt-file <file>`: one cheap OpenRouter
-call (the `routing.decider` row) picks a tier, never below the keyword floor and never above
-`critical` (a `supercritical` answer is only a suggestion). That tier is itself a floor: the model raises it from conversation
-context, and approvals keep the approved tier. Any failure (exit 3) hands classification back
-to the session model; a Jev answer that is unusable, or an HTTP 400 or 404 from its endpoint, also tells the owner to open a GitHub issue on the plugin's repository (`https://github.com/StefanosFafalios/claude-orchestrator/issues`). When the decider's confidence is below `decider.min_confidence`
-(default 0.9), the session asks you to choose between its tier and the alternative.
-
-```mermaid
-flowchart TD
-    P[UserPromptSubmit hook<br/>routes + keyword safety floor] --> Q{Question?}
-    Q -- yes --> ANS[Answer directly<br/>no agents, no other engine]
-    Q -- no --> T{Model classifies<br/>rubric + safety floor}
-    T -- trivial --> TRIV[Handle directly<br/>lowest effort, no review]
-    T -- standard / complex / critical / supercritical --> ST[Read engine state<br/>Claude, Codex, OpenRouter quota]
-    ST --> R[route_engine.py<br/>engine + model + effort per tier]
-    R --> NONE{Any engine<br/>available?}
-    NONE -- no --> ASK[Stop and ask the user]
-    NONE -- "yes, all constrained" --> ATOM[One atomic task only<br/>human review required]
-    NONE -- yes --> PRE[complex: scout, architect if unclear<br/>critical: scout + architect required<br/>supercritical: top model plans at medium effort]
-    ATOM --> IMPL
-    PRE --> IMPL{Implementation<br/>engine}
-    IMPL -- Claude --> CI[implementer agent<br/>may re-tier up/down once]
-    IMPL -- "Codex / OpenRouter" --> CX[orchestrate.py step<br/>handoff, wrapper, compact result]
-    CI -. "re-tier (handoff keeps done work;<br/>critical never downgrades)" .-> R
-    CI --> X{"Usage limit (exit 42)?<br/>exit 43 = paused, ask you"}
-    CX --> X
-    X -- yes --> FB{Another engine<br/>allowed and has attempts?}
-    FB -- no --> ASK
-    FB -- yes --> LIM[Mark engine limited<br/>hand remaining work over<br/>handoff: Do not redo]
-    LIM --> TEST
-    X -- no --> TEST{Test command<br/>configured?}
-    TEST -- no --> REV
-    TEST -- yes --> OK{Pass?}
-    OK -- no --> FIX[One fix pass, same engine<br/>then another engine / higher tier<br/>then stop and ask]
-    FIX --> OK
-    OK -- yes --> REV
-    subgraph REV [Parallel review]
-        MR[Main review: cheapest model for the tier<br/>never weaker than implementer, never the same model]
-        SR[style review, cheapest model<br/>skipped if its engine is constrained<br/>or review.split is false]
-    end
-    REV --> DOCS[doc-updater: AI instruction docs, if needed<br/>skipped when a human must review]
-    DOCS --> DONE[Report result]
-```
+No API keys, OAuth tokens or secrets are stored. Network access only happens through your local
+`claude` and `codex` CLIs and, when you enable OpenRouter, the OpenRouter runner, setup and status
+commands. Hooks never use the network.
 
 ## Requirements
 
-- Claude Code with plugin support. `/smart-task` uses the Workflow tool when your
-  account has it; otherwise it runs the same steps inline with regular subagents.
-- `python3` (3.11+ recommended; the scripts also run on 3.8+), `bash`, `git`
-- Optional: the [Codex CLI](https://github.com/openai/codex), logged in (`codex login`)
-- Optional: an [OpenRouter](https://openrouter.ai) account and API key (also needs the Codex CLI)
+- Claude Code with plugin support. `/smart-task` uses the Workflow tool when your account has it;
+  otherwise it runs the same steps inline with regular subagents.
+- `python3` (3.11+ recommended; the scripts also run on 3.8+), `bash`, `git`.
+- Optional: the [Codex CLI](https://github.com/openai/codex), logged in (`codex login`).
+- Optional: an [OpenRouter](https://openrouter.ai) account and API key. OpenRouter's non-Anthropic
+  models run through the Codex CLI, so they need it; Anthropic models (such as Fable) run through
+  headless Claude Code.
 
 ## Installation
 
@@ -111,23 +61,163 @@ Run once per project:
 /cost-aware-orchestrator:setup
 ```
 
-It checks Python and the Codex CLI, turns on usage tracking, creates the project config
-(detecting your test, lint and typecheck commands) and offers the `.gitignore` entries.
-It asks before every change.
+Setup asks before every change, in this order:
 
-Setup offers to move instructions into one common file and make both AGENTS.md and
-CLAUDE.md point to it. The root defaults to `docs/AI_CONTEXT.md` (override with
-`--common-file PATH`); nested instruction files use a local `AI_CONTEXT.md`. Setup
-asks before applying changes and offers to review merged instructions for duplicates.
-The router's `## Agent files` table maps where the shared rules, skills and agents live and
-which copy to edit; setup offers to add it to a router that lacks one.
+1. **Python** check.
+2. **Engines**, one question: **Claude only** (the default when Codex is not installed), **Claude and
+   Codex**, or **Claude, Codex and OpenRouter**. Options that this machine cannot support are not
+   offered. Claude only writes `"engines": {"codex": false, "openrouter": false}`, and setup never
+   mentions Codex or OpenRouter again.
+3. **Usage tracking**: saves the Claude status line input, so routing sees your Claude quota. Codex
+   tracking and its status line segment are offered only when Codex was chosen.
+4. **Project config**: creates `.claude/orchestrator.config.json` and proposes the test, lint and
+   typecheck commands it finds in the project.
+5. **Instruction files**: moves the instructions into one shared file (`docs/AI_CONTEXT.md`) and
+   points `CLAUDE.md` and `AGENTS.md` at it. Rules, skills and agents get one shared copy.
+6. **OpenRouter** (only if you chose it in step 2): key storage, yearly budget and caps.
+7. **Docs sync and update** (optional, one question): see [Docs sync and updates](#docs-sync-and-updates).
+8. **Git hygiene**: adds the runtime state files to `.gitignore`.
+9. A final status check and summary: the engines in use, usage tracking, the docs mode and any empty
+   config values.
 
-Setup can also show live Codex activity in the Claude Code status line, and offers
-OpenRouter (see [OpenRouter](#openrouter)).
+## Task types
 
-**Codex** is optional. If the `codex` CLI is installed and logged in (`codex login`), the
-plugin uses it with no further configuration. Without it, set
-`"engines": {"codex": false}` and everything stays on Claude.
+Every prompt is classified into one of five types. The classification uses the rubric below, the
+conversation, and a keyword floor for risky words. The type decides the pipeline, the models and
+the review.
+
+| Type | What it is | Examples | Who implements | Who reviews |
+|---|---|---|---|---|
+| **trivial** | A small, well-defined edit or a conversational/git request | typo, rename, one-line or config change, commit or push | the session itself at the lowest effort (haiku on Claude) | no model review; tests and lint gate the change |
+| **standard** | A well-defined change in a few files | a feature with tests, a small refactor, docs | sonnet at medium effort | the cheapest model at least as capable as the implementer (opus on Claude-only), plus a style review |
+| **complex** | Several components, an unclear root cause, or design work | multi-file debugging, a new module, an API change | sonnet at high effort, after an architect plan | the cheapest model at least as capable as the implementer (opus at high effort on Claude-only), plus a style review |
+| **critical** | Security, auth, data or schema, payments, production, or irreversible actions | auth flow, migration, payment code, production config | opus only, at high effort, after a mandatory architect plan | the cheapest model within 4 points of opus (sonnet on Claude-only), plus a style review |
+| **supercritical** | Needs reasoning beyond known solutions: novel algorithms, or a root cause that defeated a critical attempt | an unknown race condition, a new algorithm | **never the whole task**: the top model plans and splits the work, and each sub-task runs at its own tier (critical at most) | the top model (Fable through OpenRouter after your yes, or GPT-6.3-astra on Codex) |
+
+Routing never downgrades a critical task. Each type sets a model per role, and the defaults are listed in
+[Default models](#default-models). Supercritical runs at `medium` effort unless you name one
+(see [Supercritical tier](#supercritical-tier)).
+
+### Pipeline by type
+
+Each step runs only for the types marked. The models shown are the ones a Claude-only setup uses
+(from the default routing rows); with Codex or OpenRouter, the [default models](#default-models) apply.
+
+| Step | trivial | standard | complex | critical | supercritical |
+|---|---|---|---|---|---|
+| Classify (decider, or the session) | yes | yes | yes | yes | yes |
+| Scout: find files and impact (haiku, low) | no | yes | yes | yes | yes |
+| Research: outside facts, when the classifier flags them | no | yes | yes | yes | yes |
+| Architect plan (opus, high) | no | no | yes | required | the top model plans |
+| Split into sub-tasks (each at its own tier) | no | no | if the architect splits | if the architect splits | if the top model splits |
+| Implement | haiku, low | sonnet, medium | sonnet, high | opus, high | each sub-task, at its own tier |
+| Tests (if a test command is set); one fix pass on red | yes | yes | yes | yes | per sub-task |
+| Lint (if a lint command is set) | gate: a failure asks you | its output goes to the main reviewer | same | same | same |
+| Model review (main reviewer) | no | opus, medium | opus, high | sonnet, high | top model (Fable, after your yes) |
+| Style review (haiku, low) | no | yes | yes | yes | yes |
+| Docs pass (doc-updater, haiku, low; if `doc_updater` is on) | no | yes | yes | yes | yes |
+
+**trivial.** The session handles it directly at the lowest effort. Nothing else runs: no scout,
+research, plan, review or docs pass. The configured lint command takes the place of a model review, and
+a lint failure stops the task for you.
+
+**standard.** Scout, then research if the classifier flagged outside facts, then the implementer. Tests
+run next, with one fix pass on red tests. The main reviewer and the style reviewer run in parallel. The
+docs pass runs last, if it is enabled.
+
+**complex.** The same as standard, with an architect plan first (opus at high effort on Claude-only). The
+architect may split the work into sub-tasks. Each sub-task runs at its own tier, one after another, and
+one review at the overall tier checks the whole change.
+
+**critical.** Scout, research and the architect plan are all required. Only the strongest implementation
+model writes code (opus on Claude-only). If that model is out of quota, another engine that serves it
+runs the task after your yes; otherwise the run stops for a human. The reviewer is the cheapest model
+within 4 points of the implementer, never the same model. Human review is required when an engine is
+constrained.
+
+**supercritical.** The top model plans and maps the work into sub-tasks, each of which runs at its own
+tier (critical at most). The top model then reviews the result. It never implements the whole task.
+Effort is `medium` unless you name one with `engine_state.py set-effort`. Headless runs (`/smart-task`
+outside auto mode) stop and ask for an effort first. **Claude-only:** the top models (Fable, GPT-6.3-astra)
+are not served by Claude Code, so planning falls to opus at high effort, and no reviewer is available
+until OpenRouter or Codex is set up, so the run waits for your review.
+
+### Default models
+
+The shipped defaults list models in preference order; each engine uses the first one it can serve.
+
+| Role | Full setup (Claude, Codex, OpenRouter) | Claude only |
+|---|---|---|
+| trivial implementation | mistral-5-nano, mistral-5-flash, deepseek-v4.1-flash, haiku, gpt-6-luna (low) | haiku, low |
+| standard implementation | gpt-6.1-terra, gemini-4-hydrogen, gemini-4-carbon, sonnet, gpt-6.2-sol (medium) | sonnet, medium |
+| complex implementation | gemini-4-carbon, sonnet, gpt-6.2-sol, opus (high) | sonnet, high |
+| critical implementation | opus (high) | opus, high |
+| standard review | gpt-6.1-terra, gemini-4-carbon, sonnet, gpt-6.2-sol, opus (medium) | opus, medium |
+| complex review | gemini-4-carbon, sonnet, gpt-6.2-sol, opus (high) | opus, high |
+| critical review | gemini-4-carbon, sonnet, gpt-6.2-sol, opus (high) | sonnet, high |
+| supercritical review | fable, gpt-6.3-astra (medium) | none served: waits for you |
+| architect (complex, critical) | opus, gpt-6.2-sol (high) | opus, high |
+| supercritical planning | fable, gpt-6.3-astra, opus (medium; opus at high) | opus, high |
+| scout, style review, docs | haiku-class models (low) | haiku, low |
+| research (standard / complex / critical) | haiku, gpt-6.1-terra, sonar / sonnet, gpt-6.2-sol, sonar-reasoning-pro / opus, gpt-6.2-sol, sonar-deep-research | haiku, low / sonnet, medium / opus, high |
+
+The review rule still applies: the reviewer is never the implementer's model, and is at least as capable as
+the implementer (within 4 points when the row has none stronger). These are defaults; change any row in
+the project config (see [Routing policy](#routing-policy)).
+
+## How it works
+
+On every prompt a local hook reads quota state and supplies per-tier routes and a keyword
+safety floor. The model classifies using the rubric and conversation, then follows the selected route.
+With OpenRouter set up, healthy and within budget, the hook instead has the model save the prompt
+to a file with the Write tool and run `decide_route.py --prompt-file <file>`: one cheap OpenRouter
+call (the `routing.decider` row) picks a tier, never below the keyword floor and never above
+`critical` (a `supercritical` answer is only a suggestion). That tier is itself a floor: the model raises it from conversation
+context, and approvals keep the approved tier. Any failure (exit 3) hands classification back
+to the session model; a Jev answer that is unusable, or an HTTP 400 or 404 from its endpoint, also tells the owner to open a GitHub issue on the plugin's repository (`https://github.com/StefanosFafalios/claude-orchestrator/issues`). When the decider's confidence is below `decider.min_confidence`
+(default 0.9), the session asks you to choose between its tier and the alternative.
+
+```mermaid
+flowchart TD
+    P[UserPromptSubmit hook<br/>routes + keyword safety floor] --> Q{Question?}
+    Q -- yes --> ANS[Answer directly<br/>no agents, no other engine]
+    Q -- no --> T{Model classifies<br/>rubric + safety floor}
+    T -- trivial --> TRIV[Handle directly<br/>lowest effort, lint gate, no model review]
+    T -- standard / complex / critical / supercritical --> ST[Read engine state<br/>Claude, and Codex or OpenRouter if set up]
+    ST --> R[route_engine.py<br/>engine + model + effort per tier]
+    R --> NONE{Any engine<br/>available?}
+    NONE -- no --> ASK[Stop and ask the user]
+    NONE -- "yes, all constrained" --> ATOM[One atomic task only<br/>human review required]
+    NONE -- yes --> PRE[standard: scout, research if flagged<br/>complex: + architect plan, may split<br/>critical: scout + architect required<br/>supercritical: top model plans and splits]
+    ATOM --> IMPL
+    PRE --> IMPL{Implementation<br/>engine}
+    IMPL -- Claude --> CI[implementer agent<br/>may re-tier up/down once]
+    IMPL -- "Codex / OpenRouter" --> CX[orchestrate.py step<br/>handoff, wrapper, compact result]
+    CI -. "re-tier (handoff keeps done work;<br/>critical never downgrades)" .-> R
+    CI --> X{"Usage limit (exit 42)?<br/>exit 43 = paused, ask you"}
+    CX --> X
+    X -- yes --> FB{Another engine<br/>allowed and has attempts?}
+    FB -- no --> ASK
+    FB -- yes --> LIM[Mark engine limited<br/>hand remaining work over<br/>handoff: Do not redo]
+    LIM --> TEST
+    X -- no --> TEST{Test command<br/>configured?}
+    TEST -- no --> REV
+    TEST -- yes --> OK{Pass?}
+    OK -- no --> FIX[One fix pass, same engine<br/>then another engine / higher tier<br/>then stop and ask]
+    FIX --> OK
+    OK -- yes --> REV
+    subgraph REV [Review]
+        MR[Main review: cheapest model for the type's review row<br/>never weaker than implementer, never the same model]
+        SR[style review, cheapest model<br/>skipped if its engine is constrained<br/>or review.split is false]
+    end
+    REV --> DOCS{docs_sync.doc_updater on?}
+    DOCS -- yes --> DU[doc-updater: AI instruction docs, if needed<br/>skipped when a human must review]
+    DOCS -- no --> DONE
+    DU --> DONE[Report result]
+```
+
+Trivial tasks skip the scout, research, plan, review and docs steps. Their lint gate sits where the
+review would be.
 
 ## Usage tracking
 
@@ -182,6 +272,9 @@ your yes; after adding a rule, skill, command or agent, run the plugin's `script
 | Commands | converted to skills | Claude keeps `/name`; Codex runs `$name`, only when asked by name (`agents/openai.yaml` turns implicit use off; rerunning `/setup` adds it to skills converted before 0.24.2) |
 | Agents | `.claude/agents/<name>.md` | Codex gets `.codex/agents/<name>.toml`, generated with a "generated from" header; a `tools:` list without an editing tool becomes a read-only instruction (Codex cannot give one agent its own sandbox) |
 
+A Claude-only project still gets the shared copies (Claude reads them through the links). The Codex
+files are generated only when Codex is in use.
+
 Nested `AI_CONTEXT.md` files (package rules) reach Codex and OpenRouter briefs the same way, for the
 files the brief names. `scripts/doc_rules.py match FILE...` prints the rules and nested contexts for
 some files. The docs check reports a generated Codex agent that no longer matches its Claude file,
@@ -195,6 +288,51 @@ Every session loads the shared `AI_CONTEXT.md` in full, so `/setup` offers to sp
 into a short router (a working routine and a table of which doc to read when) plus reference docs in
 `docs/agents/` and path-scoped rules. A `docs/agents/change-recipes.md` gives each common kind of change
 its file checklist; the scout returns the matching one.
+
+## Docs sync and updates
+
+The docs part has two independent switches. Setup asks for both at once, in one question, and
+you can change them later in `.claude/orchestrator.config.json`:
+
+| Choice in setup | `docs_sync.stop_hook` | `docs_sync.doc_updater` | What happens |
+|---|---|---|---|
+| **Full** | `"block"` | `true` | The Stop hook blocks a turn that leaves an instruction doc stale, and the doc-updater fixes the docs after each non-trivial task that passes its tests and review |
+| **Notices only** | `"report"` | `true` | Stale docs get a one-line notice, not a block; the doc-updater still runs |
+| **Off** | `"off"` | `false` | No Stop hook and no doc-updater pass; the docs are yours to update, or run `/cost-aware-orchestrator:docs-sync` |
+
+Setup recommends **Off** for a project without instruction docs. Both checks read the git diff, so
+outside a git repository they do nothing.
+
+**Doc updates.** After a non-trivial task passes its tests and review, a cheap `doc-updater`
+pass checks whether the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`, `AGENTS.md`,
+`docs/agents/` docs, project skills and agents) still describe the code, and makes the smallest
+fix if not. It never touches the README, other docs, code or config (it lists README-type docs
+that may need you as `user_docs`), and never commits. Trivial tasks never run it.
+
+**Docs sync check.** The `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
+the working tree with the commit the prompt started from (the last commit if none was recorded) and blocks the turn when the change left an instruction
+doc stale: a doc citing a path this change removed (up to three times, then it hands over to
+you), or a doc that names or owns a changed file (once per doc per session; the message sends more than one doc,
+or a fix that needs reading, to the cheap `doc-updater` and keeps only a one-line fix inline). Older dead paths
+in untouched docs get a one-line notice. A doc owns files through a `## Doc ownership` table
+(`` | `glob` | AD or M | `doc`, ... | ``) or a `Written from` line naming its sources. Projects
+without instruction docs, without git, or with `"stop_hook": "off"` or `"automatic": false` are never blocked. Other `docs_sync` keys:
+`docs` and `ref_docs` (extra doc globs), `roots` (directories docs cite paths from),
+`allow_missing`, `ignore`, `uncovered_ignore`, `generic_basenames`, `coverage_hint` and `lists`. When more
+changed files than `coverage_hint` (default 10, `0` for never) have no doc, the hook suggests the coverage
+audit once per session. `/cost-aware-orchestrator:docs-coverage` runs it: `docs_check.py coverage` collects the
+evidence over the last 6 months (code no doc covers, commits per directory, env vars, CI jobs, compose services
+and `lists` entries no doc names, new files beside a doc's `Written from` sources), the scout groups the commit
+subjects into kinds of change, and the session proposes the smallest home for each gap and writes only what
+you approve. A `lists` entry (`{"files": "<glob>", "pattern": "<regex with one group>", "docs": [...]}`)
+names a list the docs must keep complete. For a project without its first instruction docs,
+`/cost-aware-orchestrator:docs-coverage --baseline` (offered by `/setup`) scouts the project and proposes a lean
+set: the router always, other docs only where the project gives them material, plus enhance and trim rows for docs
+that exist; it writes only what you approve. The evidence never reads `.env*` files, so env var names that appear
+only in a `.env.example` are not candidates. After pulling or merging
+other people's commits, run `/cost-aware-orchestrator:docs-sync --since ORIG_HEAD`. Every docs pass
+(`/smart-task`, the session's last step, `/docs-sync`) starts from this report; `doc-updater` lists the
+docs it verified unchanged and the README-type docs it leaves to you (`user_docs`).
 
 ## Example commands
 
@@ -213,28 +351,30 @@ The `request-feature` skill activates when you want orchestration behavior the p
 lacks: it checks existing features, then files a generic issue on the plugin's
 GitHub repository with `gh` (never project-specific details).
 
-Without a command, the policy still applies:
+Without a command, the policy still applies to every prompt:
 
-| Prompt | Behavior |
-|---|---|
-| "Fix this typo" | Claude haiku/low, no fan-out |
-| "Add tests for this module" | sonnet/medium with a focused implementer |
-| "Debug this intermittent failure" | scout, then sonnet/high (opus/high if needed) |
-| "Refactor authentication and add tests" | critical: architect plan, the critical implementation row implements, the cheapest sufficient model for the tier reviews (never weaker, never the same model) |
-| "What does this function do?" | answered directly; no workflow |
+| Prompt | Type | Behavior |
+|---|---|---|
+| "Fix this typo" | trivial | handled directly at the lowest effort; lint gates it |
+| "Add tests for this module" | standard | scout, then sonnet at medium with the implementer; reviewed by opus on Claude-only |
+| "Debug this intermittent failure" | complex | scout, architect if the cause is unclear, sonnet at high; reviewed by opus at high on Claude-only |
+| "Refactor authentication and add tests" | critical | architect plan required; only opus implements; sonnet reviews on Claude-only, never the implementer's model |
+| "Design a new scheduling algorithm that beats the current one" | supercritical | the top model plans and splits; sub-tasks run at their own tiers; the top model reviews |
+| "What does this function do?" | (question) | answered directly; no workflow |
 
 ## Routing policy
 
 Routing is driven by a **capability map** (see [Capability map](#capability-map)). The
-tiers and their default shape:
+tiers and their default shape are in the [Pipeline by type](#pipeline-by-type) and
+[Default models](#default-models) tables above. In short:
 
-| Route | Examples | Implements on | Notes |
-|---|---|---|---|
-| trivial | typo, rename, lookup | cheapest sufficient model, low effort | inline on Claude by default |
-| standard | feature, tests, docs | mid-size model, medium effort | |
-| complex | debugging, multi-file | mid-size model, high effort | may escalate a tier |
-| critical | production, security, migrations, auth/payment | strongest implementing model, high effort | architect plan required; only the strongest model implements: on another engine that serves it (OpenRouter, after your yes) while Claude is out, else it stops for a human |
-| supercritical | problems beyond known solutions, novel algorithms, root causes that beat a critical attempt | never (see below) | top model plans, maps tasks and reviews |
+| Type | Implements on | Notes |
+|---|---|---|
+| trivial | cheapest sufficient model, low effort | inline on Claude by default |
+| standard | mid-size model, medium effort | |
+| complex | mid-size model, high effort | may escalate a tier |
+| critical | strongest implementing model, high effort | architect plan required; only the strongest model implements: on another engine that serves it (OpenRouter, after your yes) while Claude is out, else it stops for a human |
+| supercritical | never (see [Supercritical tier](#supercritical-tier)) | top model plans, maps tasks and reviews |
 
 Each routing row lists models in preference order (always a list, even for one model);
 each engine uses the first one it can serve (for Codex, from its local model cache; for
@@ -254,43 +394,12 @@ How the rows are used, in short (the full rules, including fallback and effort p
 
 - **Adaptive split.** Standard and complex tasks are shared between healthy Claude and Codex in
   proportion to each engine's headroom; the same prompt in a session always routes the same way.
+  Without Codex there is nothing to split.
 - **Re-tiering.** The scout or the implementer may correct the route once per task; critical is never downgraded.
 - **Review.** The reviewer is the cheapest model in the row at least as capable as the implementer (within 4
   points below supercritical) and never the model that implemented. Trivial tasks get no model review. A cheap
   `style-reviewer` covers standards and reduction (`review.split: false` merges it into the main review).
 - **Test gate.** A failing test run gets one fix pass, then one try on another engine, then it stops and asks you.
-
-**Doc updates.** Once a nontrivial task passes its tests and review, a cheap `doc-updater`
-pass checks whether the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`, `AGENTS.md`,
-`docs/agents/` docs, project skills and agents) still describe the code, and makes the smallest
-fix if not. It never touches the README, other docs, code or config (it lists README-type docs
-that may need you as `user_docs`), and never commits.
-
-**Docs sync check.** A `Stop` hook runs `scripts/docs_check.py` after every turn. It compares
-the working tree with the commit the prompt started from (the last commit if none was recorded) and blocks the turn when the change left an instruction
-doc stale: a doc citing a path this change removed (up to three times, then it hands over to
-you), or a doc that names or owns a changed file (once per doc per session; the message sends more than one doc,
-or a fix that needs reading, to the cheap `doc-updater` and keeps only a one-line fix inline). Older dead paths
-in untouched docs get a one-line notice. A doc owns files through a `## Doc ownership` table
-(`` | `glob` | AD or M | `doc`, ... | ``) or a `Written from` line naming its sources. Projects
-without instruction docs, without git, or with `"automatic": false` are never blocked. Set
-`"docs_sync": {"stop_hook": "report"}` for notices only, or `"off"`. Other `docs_sync` keys:
-`docs` and `ref_docs` (extra doc globs), `roots` (directories docs cite paths from),
-`allow_missing`, `ignore`, `uncovered_ignore`, `generic_basenames`, `coverage_hint` and `lists`. When more
-changed files than `coverage_hint` (default 10, `0` for never) have no doc, the hook suggests the coverage
-audit once per session. `/cost-aware-orchestrator:docs-coverage` runs it: `docs_check.py coverage` collects the
-evidence over the last 6 months (code no doc covers, commits per directory, env vars, CI jobs, compose services
-and `lists` entries no doc names, new files beside a doc's `Written from` sources), the scout groups the commit
-subjects into kinds of change, and the session proposes the smallest home for each gap and writes only what
-you approve. A `lists` entry (`{"files": "<glob>", "pattern": "<regex with one group>", "docs": [...]}`)
-names a list the docs must keep complete. For a project without its first instruction docs,
-`/cost-aware-orchestrator:docs-coverage --baseline` (offered by `/setup`) scouts the project and proposes a lean
-set: the router always, other docs only where the project gives them material, plus enhance and trim rows for docs
-that exist; it writes only what you approve. The evidence never reads `.env*` files, so env var names that appear
-only in a `.env.example` are not candidates. After pulling or merging
-other people's commits, run `/cost-aware-orchestrator:docs-sync --since ORIG_HEAD`. Every docs pass
-(`/smart-task`, the session's last step, `/docs-sync`) starts from this report; `doc-updater` lists the
-docs it verified unchanged and the README-type docs it leaves to you (`user_docs`).
 
 **Subscriptions first.** Claude and Codex are prepaid, so they are always tried first, in row
 order. OpenRouter bills per token and is never used without your yes: when no subscription
@@ -360,7 +469,7 @@ is the same as before. It is enabled when `engines.openrouter` is `true` and the
 environment variable (default `OPENROUTER_API_KEY`, configurable as `openrouter.key_env`)
 is non-empty. When enabled it takes a share of work like any healthy engine.
 
-**Setup.** Run `/cost-aware-orchestrator:setup` and accept the OpenRouter step. It walks
+**Setup.** Run `/cost-aware-orchestrator:setup` and choose OpenRouter in its engine question. It walks
 you through creating a key on the OpenRouter site, setting the key's credit limit, and
 verifying it. Store the key in your shell profile (`export OPENROUTER_API_KEY=...`),
 **never in the project, config, state or chat**.
@@ -421,7 +530,8 @@ short `STATUS/RESULT/EVIDENCE/NEXT` format, since their replies become the sessi
    (edits allowed, shell commands such as tests need approval). Set
    `CLAUDE_PERMISSION_MODE` to change it.
 3. Each engine is tried at most once per task. If all hit limits, orchestration stops
-   and asks you.
+   and asks you. With Claude only there is no other engine: a Claude usage limit stops the
+   task and asks you, so the status line usage tracking matters most in that setup.
 4. To resume an interrupted run, relaunch the workflow with `resumeFromRunId`, or pass
    the saved handoff (`handoff: ".claude/orchestrator/handoffs/<id>.md"`).
 
@@ -489,12 +599,14 @@ then injects `ORCHESTRATION POLICY DISABLED`, and `/smart-task` still works):
 | Symptom | Fix |
 |---|---|
 | `error: invalid JSON in .../orchestrator.config.json` | Fix the reported line and column. Orchestration stays stopped until the file parses |
+| `docs_sync.doc_updater must be true or false` (or a `stop_hook` error) | Fix the `docs_sync` value in the project config; setup writes `true`/`false` and `block`/`report`/`off` |
 | Stuck on Codex after the Claude quota reset | `/cost-aware-orchestrator:reset-engine-state`, or `engine_state.py set --engine claude --remaining-pct 100` |
 | Dispatch denied by `[cost-aware-orchestrator]` | Follow the reason, or add a `Justification:` line for a standard task that needs the architect |
 | Codex wrapper exits 1 with "not logged in" | Run `codex login`. This is not a quota failure, so there is no fallback |
 | OpenRouter never used | Needs `engines.openrouter: true` and a non-empty key variable in the shell that launched Claude Code (restart it after editing your profile) |
 | Codex exits 44 / shows `unavailable` | Logged out, or the `codex` CLI cannot be launched (install it): run `codex login` (update the Codex CLI if sign-in fails), then `/cost-aware-orchestrator:engine-status` or `/cost-aware-orchestrator:reset-engine-state`. A model your account does not support is skipped on its own (`engine_state.py mark-model-unsupported`) until Codex refetches its model list |
 | Run exits 43 | Over a daily/weekly cap or the per-run allowance mid-run: `openrouter_run.py --resume RUN_ID` or `--stop RUN_ID` |
+| Supercritical run waits for a review | Expected on Claude only: no reviewer engine serves the top model. Add OpenRouter (Fable) or Codex (GPT-6.3-astra), or review by hand |
 | Hook seems silent | Check `claude --debug`. The hook prints JSON with `hookSpecificOutput.additionalContext` |
 
 ## Running tests

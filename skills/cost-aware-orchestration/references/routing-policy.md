@@ -132,8 +132,8 @@ the next `/key` refresh (several deep-research calls in a row can overshoot a ca
 
 ## Docs
 
-Last, once a nontrivial task passed its tests and review without needing a human,
-`--role docs` (the `style_review` models and effort when the config has no `docs` row)
+Last, once a nontrivial task passed its tests and review without needing a human (and
+`docs_sync.doc_updater` is not `false`), `--role docs` (the `style_review` models and effort when the config has no `docs` row)
 runs `doc-updater`: it checks whether the change altered behavior, commands, paths,
 conventions or workflows that the AI instruction docs (`AI_CONTEXT.md`, `CLAUDE.md`,
 `AGENTS.md`, project skills and agents) describe, and makes the smallest accurate edit or

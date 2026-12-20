@@ -130,10 +130,15 @@ def test_project_in_a_repo_subdirectory(git_repo, monkeypatch):
     assert ("AGENTS.md", "x.py", "names") in review(result)
 
 
-@pytest.mark.parametrize("bad", [{"stop_hook": "loud"}, {"ignore": "x"}, {"roots": [1]}])
+@pytest.mark.parametrize("bad", [{"stop_hook": "loud"}, {"ignore": "x"}, {"roots": [1]}, {"doc_updater": "yes"}])
 def test_bad_settings_raise(bad):
     with pytest.raises(ConfigError):
         docs_check.settings({"docs_sync": bad})
+
+
+def test_doc_updater_defaults_on_and_can_be_turned_off():
+    assert docs_check.settings(None)["doc_updater"] is True
+    assert docs_check.settings({"docs_sync": {"doc_updater": False}})["doc_updater"] is False
 
 
 OWNERSHIP = "# Context\n\n## Doc ownership\n\n| Change | On | Docs |\n|---|---|---|\n{rows}\n\n## Next\n"

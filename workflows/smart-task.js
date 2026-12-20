@@ -978,7 +978,9 @@ async function docsPass() {
   else log('doc updater failed; docs unchecked')
 }
 
-if (ROUTE !== 'trivial' && success && !requiresHumanReview && (result.files_changed || []).length) {
+// docs_sync.doc_updater: false (set in /setup) skips this pass; the Stop hook's docs_sync.stop_hook is separate.
+const DOC_UPDATER = (CONFIG.docs_sync || {}).doc_updater !== false
+if (ROUTE !== 'trivial' && DOC_UPDATER && success && !requiresHumanReview && (result.files_changed || []).length) {
   phase('Docs')
   await docsPass()
 }

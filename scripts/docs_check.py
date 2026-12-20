@@ -28,7 +28,7 @@ from engine_state import ConfigError, load_config, project_dir  # noqa: E402
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the base of a repo with no commit
 MODES = ("block", "report", "off")
 DEFAULTS = {
-    "stop_hook": "block", "docs": [], "ref_docs": [], "roots": [], "allow_missing": [],
+    "stop_hook": "block", "doc_updater": True, "docs": [], "ref_docs": [], "roots": [], "allow_missing": [],
     "ignore": ["*.lock", "package-lock.json", "CHANGELOG*", ".claude/orchestrator/*", ".claude/engine-state.json",
                ".claude/orchestrator.config.json"],
     "uncovered_ignore": ["tests/*", "test/*", "*/test_*", "test_*", "*_test.*", "*.spec.*", "*/migrations/*",
@@ -63,6 +63,8 @@ def settings(config: dict | None) -> dict:
     out = {**DEFAULTS, **raw}
     if out["stop_hook"] not in MODES:
         raise ConfigError(f"docs_sync.stop_hook must be one of {', '.join(MODES)}")
+    if not isinstance(out["doc_updater"], bool):
+        raise ConfigError("docs_sync.doc_updater must be true or false")
     for key in LIST_KEYS:
         if not isinstance(out[key], list) or not all(isinstance(v, str) for v in out[key]):
             raise ConfigError(f"docs_sync.{key} must be a list of strings")

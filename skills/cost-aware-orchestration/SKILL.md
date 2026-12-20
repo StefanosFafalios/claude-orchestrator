@@ -110,7 +110,8 @@ Workflow:
 15. If all engines are constrained, stop fan-out and require human approval.
 16. After completion, run `engine_state.py record-result` for each engine used and save
     the final summary to `.claude/orchestrator/results/<task-id>.md`. When a nontrivial
-    task passed its tests and review without needing a human, run `--role docs` last. First
+    task passed its tests and review without needing a human, and the project config does not set
+    `docs_sync.doc_updater` to `false`, run `--role docs` last. First
     `mkdir -p .claude/orchestrator/runs/<task-id> && python3 "<scripts>/docs_check.py" report > .claude/orchestrator/runs/<task-id>/docs-report.json`
     (exit 0 or 1 wrote a report; on 2, `rm -f` that file and go on without it), then the docs step with "Start from the docs-sync
     report at <that path>." in the brief: `doc-updater` on Claude; for Codex and OpenRouter the runner adds the
