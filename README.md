@@ -67,7 +67,8 @@ Setup asks before every change, in this order:
 2. **Engines**, one question: **Claude only** (the default when Codex is not installed), **Claude and
    Codex** (Codex subscription, needs a login), **Claude and OpenRouter** (needs the Codex CLI installed,
    no login), or **Claude, Codex and OpenRouter**. Options that this machine cannot support are not
-   offered. Claude only writes `"engines": {"codex": false, "openrouter": false}`. That option
+   offered. If `OPENROUTER_API_KEY` is set and the Codex CLI is missing, setup says first that non-Anthropic
+   OpenRouter models need it. Claude only writes `"engines": {"codex": false, "openrouter": false}`. That option
    writes `"codex": false` and turns OpenRouter on in step 6. Setup then does not mention Codex again.
 3. **Usage tracking**: saves the Claude status line input, so routing sees your Claude quota. Codex
    tracking and its status line segment are offered only when Codex was chosen.
