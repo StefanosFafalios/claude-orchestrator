@@ -78,4 +78,4 @@ Steps:
      <task_id>` plus one `--implementation-model <model>` for every model that wrote code
      (the paused run's model and any earlier implementer or fix model), then dispatch that
      reviewer on the diff.
-   - Last, run `--role docs` as in the `cost-aware-orchestration` skill.
+   - Last, unless `docs_sync.doc_updater` is `false` in the project config, run `--role docs` as in the `cost-aware-orchestration` skill.

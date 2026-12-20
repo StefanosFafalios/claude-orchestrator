@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.27.0 - 2026-12-20
+
+### Added
+- `docs_sync.doc_updater` (default `true`): `false` skips the doc-updater pass after a non-trivial task
+  in `/smart-task`, the session's docs step and the workflow's Docs phase. `docs_check.py` validates it.
+
+### Changed
+- `/setup` works for Claude Code alone: one engine question (Claude only is the default when Codex is
+  not installed), no Codex or OpenRouter steps unless chosen, and one docs question (Full, Notices only,
+  or Off) that writes `docs_sync.stop_hook` and `docs_sync.doc_updater`.
+- The README describes the five task types and the pipeline each runs, with the Claude-only defaults.
+
 ## 0.26.9 - 2026-12-19
 
 ### Added

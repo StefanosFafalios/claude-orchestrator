@@ -61,6 +61,9 @@ changed code no doc covers. The `Stop` hook `hooks/scripts/docs_sync_stop.py` ru
 (`docs_sync.stop_hook`: `block` by default, `report`, `off`): a dead path this change caused blocks up to
 three times, each doc to review once per session (more than one doc or a fix that needs reading goes to
 `doc-updater`; only a one-line fix already in context stays inline); its state lives in `.claude/orchestrator/docs-sync/`. The
+doc-updater pass after a non-trivial task is a separate switch, `docs_sync.doc_updater` (default `true`): `false` skips the
+workflow's Docs phase and the session's docs step (`/smart-task`, `commands/smart-task.md`, `SKILL.md` step 16), and
+`/setup` writes it with `docs_sync.stop_hook`. The
 `UserPromptSubmit` hook records `HEAD` per session, so the check also sees commits made during the turn (`--since` that
 ref while it is still an ancestor of `HEAD`), including commits a merge or pull brought in; a rebase rewrites that
 ref, so the check falls back to the working tree and you run `docs_check.py report --since ORIG_HEAD`. The

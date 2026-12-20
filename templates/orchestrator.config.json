@@ -52,6 +52,7 @@
   },
   "docs_sync": {
     "stop_hook": "block",
+    "doc_updater": true,
     "docs": [],
     "ref_docs": [],
     "roots": [],
