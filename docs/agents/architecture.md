@@ -61,6 +61,9 @@ changed code no doc covers. The `Stop` hook `hooks/scripts/docs_sync_stop.py` ru
 (`docs_sync.stop_hook`: `block` by default, `report`, `off`): a dead path this change caused blocks up to
 three times, each doc to review once per session (more than one doc or a fix that needs reading goes to
 `doc-updater`; only a one-line fix already in context stays inline); its state lives in `.claude/orchestrator/docs-sync/`. The
+doc-updater pass after a non-trivial task is a separate switch, `docs_sync.doc_updater` (default `true`): `false` skips the
+workflow's Docs phase and the session's docs step (`/smart-task`, `commands/smart-task.md`, `SKILL.md` step 16), and
+`/setup` writes it with `docs_sync.stop_hook`. The
 `UserPromptSubmit` hook records `HEAD` per session, so the check also sees commits made during the turn (`--since` that
 ref while it is still an ancestor of `HEAD`), including commits a merge or pull brought in; a rebase rewrites that
 ref, so the check falls back to the working tree and you run `docs_check.py report --since ORIG_HEAD`. The
@@ -110,7 +113,7 @@ reviews in one chat call through `research_run.chat`.
 
 `scripts/decide_route.py` is the cheap tier decider: one direct OpenRouter call on the `routing.decider` row (`/chat/completions`, or `/decisions` for a model with `"api": "decisions"`),
 clamped to the keyword floor; exit 3 (never 42) hands classification back to the session model and marks
-nothing. It also reports `confidence`, `alternative` and `ask` (confidence below `decider.min_confidence`,
+nothing; a decisions-model answer that is unusable, or an HTTP 400 or 404 from its endpoint (`JevFailure`), also prints a line asking the owner to open a GitHub issue on the plugin's repository (`https://github.com/StefanosFafalios/claude-orchestrator/issues`). It also reports `confidence`, `alternative` and `ask` (confidence below `decider.min_confidence`,
 default 0.9): the session then asks the user.
 
 `scripts/research_run.py` is the OpenRouter research runner (one chat call, redacted and capped generic query,

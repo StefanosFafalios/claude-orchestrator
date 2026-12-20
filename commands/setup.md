@@ -1,5 +1,5 @@
 ---
-description: Check Codex and usage tracking, then set up orchestration for this project
+description: Set up cost-aware orchestration for this project (Claude Code alone is enough; Codex and OpenRouter are optional)
 allowed-tools: Bash, Read
 ---
 
@@ -7,27 +7,33 @@ Set up the cost-aware orchestrator. Run each check, report the result in one lin
 ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`, `AGENTS.md`, their common files and backups),
 `.gitignore`, `docs/agents/`, `.agents/` and `.codex/` in the project, and `~/.claude/settings.json`, and only with the user's yes.
 
+Claude Code alone is a complete setup. Codex and OpenRouter are optional: when the user does not choose them,
+never mention them again in this run.
+
 1. **Python**: `python3 --version` (3.11+ recommended, 3.8+ works).
 
-2. **Codex** (optional engine): run `command -v codex` and `codex login status`.
-   - Missing: Codex is optional. To add it: `npm install -g @openai/codex`, then
-     `codex login`. To run Claude-only, offer to set `"engines": {"codex": false}` in the
-     project config.
-   - Installed but not logged in: tell the user to run `! codex login`.
-   - Logged in: Codex is ready. Nothing else is needed.
+2. **Engines**: run `command -v codex`, and `codex login status` only when it is installed. Then ask one
+   question, offering only what this machine supports:
+   - **Claude only** (always offered; the default when Codex is not installed): no further engine checks.
+   - **Claude and Codex** (only when Codex is installed): if it is not logged in, tell the user to run
+     `! codex login`, or to choose Claude only. If Codex is missing, do not offer this option; mention the install
+     (`npm install -g @openai/codex`, then `codex login`) only if the user asks.
+   - **Claude, Codex and OpenRouter** (only with Codex ready): also runs step 6. OpenRouter's non-Anthropic models run through Codex.
+
+   Keep the answer for step 4. Claude only writes `"engines": {"codex": false, "openrouter": false}`.
 
 3. **Usage tracking**: run
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/usage_sources.py"` and show what it observed.
-   - `codex: null` with Codex installed just means no Codex session has run yet.
    - `claude: null` means the status line does not save its input yet. Read
      `~/.claude/settings.json` and show the user the proposed `statusLine.command`:
      `input=$(cat); printf '%s' "$input" > ~/.claude/statusline-input.json.tmp && mv ~/.claude/statusline-input.json.tmp ~/.claude/statusline-input.json; printf '%s' "$input" | <existing command>`
      where `<existing command>` is the current command unchanged (if there is none, end
      after the `mv`, which leaves the status line blank). Show the before and after, and
      edit the file only on yes. Do not touch any other setting.
-
-   - Offer to append live Codex activity to the status line, whether or not usage
-     tracking is already active. Derive the stable plugin cache directory by removing
+   - `codex: null` with Codex chosen in step 2 just means no Codex session has run yet. Skip this line
+     for a Claude-only setup.
+   - Only when Codex was chosen in step 2: offer to append live Codex activity to the status line, whether or
+     not usage tracking is already active. Derive the stable plugin cache directory by removing
      the version component from `${CLAUDE_PLUGIN_ROOT}`; status line commands run
      outside plugin context. Shell-quote that directory without single quotes in paths,
      and JSON-escape the entire command when writing `settings.json`. Capture
@@ -41,7 +47,8 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
 
 4. **Project config**: if `.claude/orchestrator.config.json` is missing, ask
    "Create .claude/orchestrator.config.json with default orchestration settings?" On yes,
-   copy `${CLAUDE_PLUGIN_ROOT}/templates/orchestrator.config.json`. Then detect the test,
+   copy `${CLAUDE_PLUGIN_ROOT}/templates/orchestrator.config.json`, then apply the engine choice from step 2
+   (Claude only: `engines.codex` and `engines.openrouter` false; with Codex: `engines.codex` true). Then detect the test,
    lint and typecheck commands from the project's own files (`pyproject.toml`,
    `package.json` scripts, `Makefile`, CI config). Propose them, and write only the ones
    the user confirms. Leave the rest empty.
@@ -63,7 +70,8 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    `.claude/commands/*.md` become skills (Claude keeps `/name`, Codex runs `$name` only when asked); Codex agents in
    `.codex/agents/*.toml` are generated from `.claude/agents/*.md`. List every `conflict` (left untouched)
    and `warn` (Claude-only syntax to check under Codex). The one question above covers both plans; on yes, also run
-   it with `--apply` and report any failed action.
+   it with `--apply` and report any failed action. In a Claude-only setup, the Codex parts of these plans
+   (`.codex/` and `warn` entries for Codex) are not needed; still apply the shared copies, since Claude reads them.
 
    When the instruction plan lists `stale_pointers`, apply rewrites those `AGENTS.md` files from an earlier pointer
    wording; nothing else in them changes. When the router has no `## Agent files` section and the project has rules,
@@ -95,7 +103,7 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
    only when `git status --porcelain -- <router> docs/agents .claude/rules` prints nothing; otherwise (as when
    setup just created or changed the router) ask the user to commit and then run it.
 
-6. **OpenRouter** (optional engine): ask whether to enable it; skip on no. Never ask for or
+6. **OpenRouter** (only when the user chose it in step 2; otherwise skip): never ask for or
    print the API key, and never store it in the project; only check that the variable is set.
    1. Account: open https://openrouter.ai, sign in, then Settings -> Credits -> add credits.
    2. Ask the yearly allowance in USD, run
@@ -120,19 +128,30 @@ ask before every change. Change only `.claude/`, instruction files (`CLAUDE.md`,
       project config. Run `... openrouter_budget.py refresh` and show the credits line it caches, or the
       `credits_error` if any. Skip on no; without the file nothing changes.
 
-7. **Docs sync**: in a git repository, say that the docs sync Stop hook is on: after each turn
-   it blocks once per stale instruction doc, and up to three times for a dead path the change
-   caused. Offer `"docs_sync": {"stop_hook": "report"}` (notices only) or `"off"`. Run
+7. **Docs sync and update** (optional): ask one question with three choices. Both settings are
+   independent and can be changed later in `.claude/orchestrator.config.json`:
+   - **Full**: `"docs_sync": {"stop_hook": "block", "doc_updater": true}`. After each turn the Stop hook blocks
+     once per stale instruction doc (up to three times for a dead path the change caused), and a cheap
+     `doc-updater` pass fixes the AI instruction docs after each non-trivial task that passes its tests and review.
+   - **Notices only**: `{"stop_hook": "report", "doc_updater": true}`. Stale docs get a notice, not a block; the
+     doc-updater pass still runs.
+   - **Off**: `{"stop_hook": "off", "doc_updater": false}`. No Stop hook and no doc-updater pass; update the
+     docs yourself or run `/cost-aware-orchestrator:docs-sync` when you want them checked.
+
+   Recommend Off when step 5 left the project without an instruction doc. Both checks read the git diff,
+   so outside a git repository nothing runs. On Full or Notices, run
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs_check.py" report` and show its `dead_paths`; for
    older ones (`related: false`) that point at generated or external files, offer
    `docs_sync.allow_missing` globs, or `docs_sync.roots` when the docs cite paths relative to a
    subdirectory. Say that when more changed files than `docs_sync.coverage_hint` (default 10) have no
    doc, the hook suggests `/cost-aware-orchestrator:docs-coverage` once per session. Write only what the
-   user confirms.
+   user confirms: write `docs_sync.stop_hook` and `docs_sync.doc_updater` into the config from step 4 (if
+   step 4 created none, report the choice and leave the config alone).
 
 8. **Git hygiene**: if the project is a git repository and `.gitignore` lacks them, offer
    to add `.claude/engine-state.json` and `.claude/orchestrator/`.
 
 9. Finish with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine_state.py" status --check-login` and a
-   summary: which engines are ready, whether usage tracking is active for each, and
-   which config values are still empty.
+   short summary: the engines in use (Claude only, or the ones chosen in step 2), whether usage tracking
+   is active for each, the docs mode from step 7, and which config values are still empty. Nothing about
+   engines the user did not choose.

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.27.0 - 2026-12-20
+
+### Added
+- `docs_sync.doc_updater` (default `true`): `false` skips the doc-updater pass after a non-trivial task
+  in `/smart-task`, the session's docs step and the workflow's Docs phase. `docs_check.py` validates it.
+
+### Changed
+- `/setup` works for Claude Code alone: one engine question (Claude only is the default when Codex is
+  not installed), no Codex or OpenRouter steps unless chosen, and one docs question (Full, Notices only,
+  or Off) that writes `docs_sync.stop_hook` and `docs_sync.doc_updater`.
+- The README describes the five task types and the pipeline each runs, with the Claude-only defaults.
+
+## 0.26.9 - 2026-12-19
+
+### Added
+- When the Jev (decisions model) answer is unusable, or its endpoint answers HTTP 400 or 404, the decider's
+  fallback message asks the owner to open a GitHub
+  issue on the plugin's repository for the fix.
+
+## 0.26.8 - 2026-12-19
+
+### Added
+- The decider runs OpenRouter decisions models (`/api/v1/decisions`) as well as chat models. A model sets
+  `"api": "decisions"`, and only `routing.decider` may list it.
+- The decider row is `jev`, then `glm-5.3-flash`. The decider accepts a one-benchmark model after a labelled
+  route test.
+- `mistral-5-nano` joins the cheap rows; `mistral-5-flash` joins the trivial implementation row.
+
+### Changed
+- Composite scores are re-based, and review tolerance is 4 points.
+- The decisions request asks for the task type. A boolean research answer no longer counts as a research flag.
+
 ## 0.26.1 - 2026-12-13
 
 ### Fixed

@@ -978,7 +978,10 @@ async function docsPass() {
   else log('doc updater failed; docs unchecked')
 }
 
-if (ROUTE !== 'trivial' && success && !requiresHumanReview && (result.files_changed || []).length) {
+// docs_sync.doc_updater (set in /setup): an absent key means on; only the boolean true keeps the pass on, so a
+// mistyped value (for example the string "false") turns it off rather than running it unchecked.
+const DOC_UPDATER = !('doc_updater' in (CONFIG.docs_sync || {})) || CONFIG.docs_sync.doc_updater === true
+if (ROUTE !== 'trivial' && DOC_UPDATER && success && !requiresHumanReview && (result.files_changed || []).length) {
   phase('Docs')
   await docsPass()
 }
