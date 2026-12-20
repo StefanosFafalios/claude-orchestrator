@@ -41,8 +41,8 @@ commands. Hooks never use the network.
 - `python3` (3.11+ recommended; the scripts also run on 3.8+), `bash`, `git`.
 - Optional: the [Codex CLI](https://github.com/openai/codex), logged in (`codex login`).
 - Optional: an [OpenRouter](https://openrouter.ai) account and API key. OpenRouter's non-Anthropic
-  models run through the Codex CLI, so they need it; Anthropic models (such as Fable) run through
-  headless Claude Code.
+  models run through the Codex CLI, so `/setup` offers OpenRouter only together with Codex. Anthropic
+  models (such as Fable) run through headless Claude Code.
 
 ## Installation
 
@@ -80,6 +80,79 @@ Setup asks before every change, in this order:
 9. A final status check and summary: the engines in use, usage tracking, the docs mode and any empty
    config values.
 
+### Setup examples
+
+A typical Claude Code only project. The wording varies, but the questions and their order are the same:
+
+```text
+> /cost-aware-orchestrator:setup
+Python 3.12: ok
+Codex: not installed. Which engines should orchestration use?
+  1. Claude only (recommended here)
+  2. Claude and Codex (needs Codex installed)
+  3. Claude, Codex and OpenRouter (needs Codex)
+> 1
+Usage tracking: Claude status line not saved yet. Add the save step in front of
+  your status line command? (shows the before and after first)
+> yes
+Create .claude/orchestrator.config.json with default settings? > yes
+Detected test "pytest -q", lint "ruff check ." (pyproject.toml). Write these? > yes
+Instruction files: AGENTS.md and CLAUDE.md point to docs/AI_CONTEXT.md. Apply? > yes
+Docs sync and update:
+  1. Full: Stop hook blocks stale docs; doc-updater runs after each task
+  2. Notices only: Stop hook shows notices; doc-updater runs after each task
+  3. Off: no Stop hook, no doc-updater (recommended without instruction docs)
+> 1
+Summary: engines Claude only; usage tracking on for Claude; docs Full;
+  empty config values: typecheck.
+```
+
+The config that session writes (only the keys setup changes; the rest comes from the template):
+
+```json
+{
+  "engines": { "claude": true, "codex": false, "openrouter": false },
+  "commands": { "test": "pytest -q", "lint": "ruff check .", "typecheck": "" },
+  "docs_sync": { "stop_hook": "block", "doc_updater": true }
+}
+```
+
+Each docs choice writes these two keys:
+
+| Choice | Config |
+|---|---|
+| Full | `"docs_sync": {"stop_hook": "block", "doc_updater": true}` |
+| Notices only | `"docs_sync": {"stop_hook": "report", "doc_updater": true}` |
+| Off | `"docs_sync": {"stop_hook": "off", "doc_updater": false}` |
+
+**Adding Codex or OpenRouter later.** Install and log in to Codex (`npm install -g @openai/codex`,
+then `codex login`), then rerun `/cost-aware-orchestrator:setup` and choose option 2 or 3. Setup then
+writes `"engines": {"codex": true}`. For OpenRouter, pick option 3, or turn it on afterwards with
+`/cost-aware-orchestrator:openrouter on` after the key is set. Setup asks for a yearly allowance and writes the caps. For
+example, a yearly allowance of $120 gives:
+
+```json
+{
+  "engines": { "claude": true, "codex": true, "openrouter": true },
+  "openrouter": {
+    "budget": { "yearly_usd": 120, "monthly_usd": 10, "weekly_usd": 4.62, "daily_usd": 0.99, "per_run_usd": 1 }
+  }
+}
+```
+
+The key itself goes in your shell profile (`export OPENROUTER_API_KEY=...`), never in the config.
+
+**Changing a choice later.** Edit the project config directly; the keys above are the whole interface.
+For example, to move from Full to notices only:
+
+```json
+{ "docs_sync": { "stop_hook": "report" } }
+```
+
+A mistyped `stop_hook` value makes the Stop hook print a one-line error (the values are `block`, `report`
+and `off`), and orchestration continues. A `doc_updater` value other than `true` or `false` is reported the
+same way, and the doc-updater pass stays off until it is fixed.
+
 ## Task types
 
 Every prompt is classified into one of five types. The classification uses the rubric below, the
@@ -112,10 +185,10 @@ Each step runs only for the types marked. The models shown are the ones a Claude
 | Split into sub-tasks (each at its own tier) | no | no | if the architect splits | if the architect splits | if the top model splits |
 | Implement | haiku, low | sonnet, medium | sonnet, high | opus, high | each sub-task, at its own tier |
 | Tests (if a test command is set); one fix pass on red | yes | yes | yes | yes | per sub-task |
-| Lint (if a lint command is set) | gate: a failure asks you | its output goes to the main reviewer | same | same | same |
+| Lint (if a lint command is set) | gate: a failure asks you | its output goes to the style reviewer | same | same | same |
 | Model review (main reviewer) | no | opus, medium | opus, high | sonnet, high | top model (Fable, after your yes) |
-| Style review (haiku, low) | no | yes | yes | yes | yes |
-| Docs pass (doc-updater, haiku, low; if `doc_updater` is on) | no | yes | yes | yes | yes |
+| Style review (haiku, low) | no | yes | yes | yes | if a reviewer is served |
+| Docs pass (doc-updater, haiku, low; if `doc_updater` is on) | no | yes | yes | yes | if a reviewer is served |
 
 **trivial.** The session handles it directly at the lowest effort. Nothing else runs: no scout,
 research, plan, review or docs pass. The configured lint command takes the place of a model review, and
@@ -129,7 +202,7 @@ docs pass runs last, if it is enabled.
 architect may split the work into sub-tasks. Each sub-task runs at its own tier, one after another, and
 one review at the overall tier checks the whole change.
 
-**critical.** Scout, research and the architect plan are all required. Only the strongest implementation
+**critical.** Scout and the architect plan are required, and research runs when the classifier flags outside facts. Only the strongest implementation
 model writes code (opus on Claude-only). If that model is out of quota, another engine that serves it
 runs the task after your yes; otherwise the run stops for a human. The reviewer is the cheapest model
 within 4 points of the implementer, never the same model. Human review is required when an engine is

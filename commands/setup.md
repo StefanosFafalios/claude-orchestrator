@@ -48,13 +48,10 @@ never mention them again in this run.
 4. **Project config**: if `.claude/orchestrator.config.json` is missing, ask
    "Create .claude/orchestrator.config.json with default orchestration settings?" On yes,
    copy `${CLAUDE_PLUGIN_ROOT}/templates/orchestrator.config.json`, then apply the engine choice from step 2
-   (Claude only: `engines.codex` and `engines.openrouter` false) and the docs choice from step 7
-   (`docs_sync.stop_hook` and `docs_sync.doc_updater`). Then detect the test,
+   (Claude only: `engines.codex` and `engines.openrouter` false; with Codex: `engines.codex` true). Then detect the test,
    lint and typecheck commands from the project's own files (`pyproject.toml`,
    `package.json` scripts, `Makefile`, CI config). Propose them, and write only the ones
    the user confirms. Leave the rest empty.
-
-   Ask the step 7 question before this write, so one write covers the engine and docs choices.
 
 5. **Instruction files**: run
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sync_instructions.py" --json` (dry run).
@@ -148,7 +145,8 @@ never mention them again in this run.
    `docs_sync.allow_missing` globs, or `docs_sync.roots` when the docs cite paths relative to a
    subdirectory. Say that when more changed files than `docs_sync.coverage_hint` (default 10) have no
    doc, the hook suggests `/cost-aware-orchestrator:docs-coverage` once per session. Write only what the
-   user confirms: when the config already exists, edit only its `docs_sync` keys.
+   user confirms: write `docs_sync.stop_hook` and `docs_sync.doc_updater` into the config from step 4 (if
+   step 4 created none, report the choice and leave the config alone).
 
 8. **Git hygiene**: if the project is a git repository and `.gitignore` lacks them, offer
    to add `.claude/engine-state.json` and `.claude/orchestrator/`.
