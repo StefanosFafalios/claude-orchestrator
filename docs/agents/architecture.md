@@ -104,7 +104,7 @@ hook blocks on it once each time it drifts.
 ## OpenRouter runners
 
 `scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key, model and account-credits caches (credits are fetched only by `verify`/`refresh`);
-`scripts/openrouter_run.py` runs OpenRouter models through Codex and supervises spend (window caps plus a
+`scripts/openrouter_run.py` runs OpenRouter models through the Codex CLI (installed, not logged in: the OpenRouter key is its provider key, so no Codex subscription is used) and supervises spend (window caps plus a
 `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run through `claude -p --bare`
 against OpenRouter's Anthropic API instead, for prompt caching. `scripts/review_run.py` runs OpenRouter
 reviews in one chat call through `research_run.chat`.

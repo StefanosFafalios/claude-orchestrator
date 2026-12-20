@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.1 - 2026-12-20
+
+### Changed
+- `/setup` offers Claude and OpenRouter as its own option. OpenRouter needs the Codex CLI installed, not
+  logged in or subscribed; that option writes `engines.codex` false. The README and the setup flow say so.
+
 ## 0.27.0 - 2026-12-20
 
 ### Added

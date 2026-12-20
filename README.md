@@ -39,10 +39,10 @@ commands. Hooks never use the network.
 - Claude Code with plugin support. `/smart-task` uses the Workflow tool when your account has it;
   otherwise it runs the same steps inline with regular subagents.
 - `python3` (3.11+ recommended; the scripts also run on 3.8+), `bash`, `git`.
-- Optional: the [Codex CLI](https://github.com/openai/codex), logged in (`codex login`).
-- Optional: an [OpenRouter](https://openrouter.ai) account and API key. OpenRouter's non-Anthropic
-  models run through the Codex CLI, so `/setup` offers OpenRouter only together with Codex. Anthropic
-  models (such as Fable) run through headless Claude Code.
+- Optional: a Codex subscription, through the [Codex CLI](https://github.com/openai/codex) logged in (`codex login`).
+- Optional: an [OpenRouter](https://openrouter.ai) account and API key. OpenRouter's non-Anthropic models run
+  through the Codex CLI: the CLI must be installed, but it needs **no login and no Codex subscription**. Anthropic
+  models (such as Fable) run through headless Claude Code and need only the key.
 
 ## Installation
 
@@ -65,9 +65,10 @@ Setup asks before every change, in this order:
 
 1. **Python** check.
 2. **Engines**, one question: **Claude only** (the default when Codex is not installed), **Claude and
-   Codex**, or **Claude, Codex and OpenRouter**. Options that this machine cannot support are not
-   offered. Claude only writes `"engines": {"codex": false, "openrouter": false}`, and setup never
-   mentions Codex or OpenRouter again.
+   Codex** (Codex subscription, needs a login), **Claude and OpenRouter** (needs the Codex CLI installed,
+   no login), or **Claude, Codex and OpenRouter**. Options that this machine cannot support are not
+   offered. Claude only writes `"engines": {"codex": false, "openrouter": false}`. That option
+   writes `"codex": false` and turns OpenRouter on in step 6. Setup then does not mention Codex again.
 3. **Usage tracking**: saves the Claude status line input, so routing sees your Claude quota. Codex
    tracking and its status line segment are offered only when Codex was chosen.
 4. **Project config**: creates `.claude/orchestrator.config.json` and proposes the test, lint and
@@ -87,10 +88,11 @@ A typical Claude Code only project. The wording varies, but the questions and th
 ```text
 > /cost-aware-orchestrator:setup
 Python 3.12: ok
-Codex: not installed. Which engines should orchestration use?
+Codex: installed, not logged in. Which engines should orchestration use?
   1. Claude only (recommended here)
-  2. Claude and Codex (needs Codex installed)
-  3. Claude, Codex and OpenRouter (needs Codex)
+  2. Claude and Codex (run `! codex login` first)
+  3. Claude and OpenRouter (no Codex login needed)
+  4. Claude, Codex and OpenRouter (run `! codex login` first)
 > 1
 Usage tracking: Claude status line not saved yet. Add the save step in front of
   your status line command? (shows the before and after first)
@@ -125,11 +127,11 @@ Each docs choice writes these two keys:
 | Notices only | `"docs_sync": {"stop_hook": "report", "doc_updater": true}` |
 | Off | `"docs_sync": {"stop_hook": "off", "doc_updater": false}` |
 
-**Adding Codex or OpenRouter later.** Install and log in to Codex (`npm install -g @openai/codex`,
-then `codex login`), then rerun `/cost-aware-orchestrator:setup` and choose option 2 or 3. Setup then
-writes `"engines": {"codex": true}`. For OpenRouter, pick option 3, or turn it on afterwards with
-`/cost-aware-orchestrator:openrouter on` after the key is set. Setup asks for a yearly allowance and writes the caps. For
-example, a yearly allowance of $120 gives:
+**Adding OpenRouter or Codex later.** For OpenRouter, install the Codex CLI (`npm install -g @openai/codex`);
+no login is needed. Then rerun `/cost-aware-orchestrator:setup` and choose option 3, or turn it on afterwards
+with `/cost-aware-orchestrator:openrouter on` once the key is set. For a Codex subscription, log in
+(`codex login`) and choose option 2 or 4, which writes `"engines": {"codex": true}`. Setup asks for a yearly
+allowance and writes the caps. For example, a yearly allowance of $120 gives:
 
 ```json
 {
@@ -679,7 +681,7 @@ then injects `ORCHESTRATION POLICY DISABLED`, and `/smart-task` still works):
 | OpenRouter never used | Needs `engines.openrouter: true` and a non-empty key variable in the shell that launched Claude Code (restart it after editing your profile) |
 | Codex exits 44 / shows `unavailable` | Logged out, or the `codex` CLI cannot be launched (install it): run `codex login` (update the Codex CLI if sign-in fails), then `/cost-aware-orchestrator:engine-status` or `/cost-aware-orchestrator:reset-engine-state`. A model your account does not support is skipped on its own (`engine_state.py mark-model-unsupported`) until Codex refetches its model list |
 | Run exits 43 | Over a daily/weekly cap or the per-run allowance mid-run: `openrouter_run.py --resume RUN_ID` or `--stop RUN_ID` |
-| Supercritical run waits for a review | Expected on Claude only: no reviewer engine serves the top model. Add OpenRouter (Fable) or Codex (GPT-6.3-astra), or review by hand |
+| Supercritical run waits for a review | Expected on Claude only: no reviewer engine serves the top model. Add OpenRouter (Fable runs with the key alone) or Codex (GPT-6.3-astra), or review by hand |
 | Hook seems silent | Check `claude --debug`. The hook prints JSON with `hookSpecificOutput.additionalContext` |
 
 ## Running tests
