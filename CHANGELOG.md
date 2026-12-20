@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.2 - 2026-12-20
+
+### Fixed
+- OpenRouter runs send the task prompt on stdin instead of as a command argument. A task file over
+  Linux's 128 KiB argument limit used to crash the runner before the model call.
+
 ## 0.27.1 - 2026-12-20
 
 ### Changed
