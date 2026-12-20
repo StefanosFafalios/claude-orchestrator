@@ -16,6 +16,7 @@ KEY = "sk-or-v1-0123456789abcdefsecret"
 
 FAKE_CODEX = """#!/bin/sh
 echo "$@" > "$FAKE_DIR/args"
+cat > "$FAKE_DIR/stdin"
 echo x >> "$FAKE_DIR/calls"
 if [ -n "${FAKE_ERR_ONCE:-}" ] && [ "$(wc -l < "$FAKE_DIR/calls")" -eq 1 ]; then
   echo "$FAKE_ERR_ONCE" >&2
@@ -227,6 +228,7 @@ def test_zero_allowance_never_pauses(project, tmp_path, env, fake_openrouter):
 
 FAKE_CLAUDE = """#!/bin/sh
 echo "$@" > "$FAKE_DIR/claude-args"
+cat > "$FAKE_DIR/claude-stdin"
 printf '%s|%s|%s|%s' "$ANTHROPIC_API_KEY" "$ANTHROPIC_BASE_URL" "${ANTHROPIC_AUTH_TOKEN-unset}" "${OPENROUTER_API_KEY-unset}" > "$FAKE_DIR/claude-env"
 printf 'final answer %s' "${FAKE_ECHO:-}"
 """
@@ -249,7 +251,8 @@ def test_anthropic_models_run_through_bare_claude_code(tmp_path, claude_env):
     assert "--no-session-persistence --model anthropic/claude-haiku-5.5" in args
     assert "-p --bare --restricted --strict-mcp-config" in args
     assert "--tools=Read,Grep,Glob --effort" in args and "Bash" not in args and "acceptEdits" not in args
-    assert "--effort=medium -- do the thing" in args and KEY not in args
+    assert "--effort=medium" in args and "do the thing" not in args and KEY not in args
+    assert (tmp_path / "claude-stdin").read_text() == "do the thing"
     key, base, token, or_key = (tmp_path / "claude-env").read_text().split("|")
     assert (key, base, token, or_key) == (KEY, ob.api_base()[:-3] if ob.api_base().endswith("/v1") else ob.api_base(), "unset", "unset")
     assert (tmp_path / "last.md").read_text() == "final answer "
@@ -263,8 +266,20 @@ def test_claude_code_write_runs_bash_only_in_its_sandbox(tmp_path, claude_env, m
         assert "--tools=Read,Grep,Glob,Edit,Write,Bash --allowedTools=Bash --permission-mode=acceptEdits" in args
         assert '"allowUnsandboxedCommands": false, "failIfUnavailable": true' in args
     monkeypatch.setattr(openrouter_run, "sandbox_available", lambda: False)
-    cmd = openrouter_run.claude_command("anthropic/x", "", "workspace-write", "p")
+    cmd = openrouter_run.claude_command("anthropic/x", "", "workspace-write")
     assert "--tools=Read,Grep,Glob,Edit,Write" in cmd and not any("Bash" in a for a in cmd)
+
+
+def test_large_prompt_reaches_both_engines_on_stdin(tmp_path, env, claude_env):
+    # ~360 KiB: past Linux's 128 KiB single-argument limit, so the prompt must not travel as an argument.
+    big = "context line\n" * 30000
+    (tmp_path / "big.md").write_text(big)
+    code, _, _ = run(tmp_path, env, str(tmp_path / "big.md"))
+    assert code == 0
+    assert (tmp_path / "stdin").read_text() == big
+    assert (tmp_path / "args").read_text().split()[-1] == "-" and "context line" not in (tmp_path / "args").read_text()
+    code, _, _ = run(tmp_path, claude_env, str(tmp_path / "big.md"))
+    assert code == 0 and (tmp_path / "claude-stdin").read_text() == big
 
 
 def test_claude_code_output_is_redacted(tmp_path, claude_env):

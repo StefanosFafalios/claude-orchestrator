@@ -51,7 +51,7 @@ def runs_dir() -> Path:
     return project_dir() / ".claude" / "orchestrator" / "openrouter-runs"
 
 
-def build_command(config: dict, prompt: str) -> list:
+def build_command(config: dict) -> list:
     model = os.environ.get("OPENROUTER_MODEL", "")
     effort = os.environ.get("OPENROUTER_EFFORT", "")
     sandbox = os.environ.get("OPENROUTER_SANDBOX") or "read-only"
@@ -62,7 +62,7 @@ def build_command(config: dict, prompt: str) -> list:
     if effort and not re.fullmatch(r"[a-z]+", effort):
         raise UsageError(f"invalid OPENROUTER_EFFORT: {effort}")
     if model.startswith("anthropic/"):
-        return claude_command(model, effort, sandbox, prompt)
+        return claude_command(model, effort, sandbox)
     # -c values are TOML; a JSON string is a valid TOML basic string.
     overrides = {
         "model_provider": "openrouter",
@@ -80,7 +80,7 @@ def build_command(config: dict, prompt: str) -> list:
         cmd += ["-c", f"{name}={json.dumps(value)}"]
     if os.environ.get("OPENROUTER_LAST_MESSAGE"):
         cmd += ["-o", os.environ["OPENROUTER_LAST_MESSAGE"]]  # exec option: the final message, untruncated
-    return cmd + [prompt]
+    return cmd + ["-"]  # "-" reads the prompt from stdin: a large task would overflow one argument (128 KiB)
 
 
 # failIfUnavailable: a sandbox that cannot start must stop the run, never run the shell unconfined.
@@ -106,7 +106,7 @@ def sandbox_available() -> bool:
         return False
 
 
-def claude_command(model: str, effort: str, sandbox: str, prompt: str) -> list:
+def claude_command(model: str, effort: str, sandbox: str) -> list:
     """Anthropic models run through headless Claude Code: it marks prompt-cache breakpoints, which
     Codex's OpenAI-style requests do not, so each agent step reads its context from cache.
 
@@ -127,7 +127,7 @@ def claude_command(model: str, effort: str, sandbox: str, prompt: str) -> list:
         cmd += ["--tools=Read,Grep,Glob,Edit,Write", "--permission-mode=acceptEdits"]
     if effort:
         cmd += [f"--effort={effort}"]
-    return cmd + ["--", prompt]
+    return cmd  # headless `claude -p` reads the prompt from stdin
 
 
 def child_env(cmd: list, key: str, key_env: str) -> dict:
@@ -152,12 +152,13 @@ def refresh(key: str) -> dict | None:
         return None
 
 
-def start(run: Path, cmd: list, key: str, key_env: str) -> subprocess.Popen:
+def start(run: Path, cmd: list, key: str, key_env: str, task_file: str) -> subprocess.Popen:
     for name in ("exit", "out", "err"):
         (run / name).unlink(missing_ok=True)
     script = f'"$0" "$@"; echo $? > {shlex.quote(str(run / "exit"))}'
-    with open(run / "out", "w") as out, open(run / "err", "w") as err:
-        proc = subprocess.Popen(["sh", "-c", script, *cmd], stdin=subprocess.DEVNULL, stdout=out,
+    # The task file is the prompt: the child reads it on stdin, so its size never reaches the argument limit.
+    with open(task_file) as prompt, open(run / "out", "w") as out, open(run / "err", "w") as err:
+        proc = subprocess.Popen(["sh", "-c", script, *cmd], stdin=prompt, stdout=out,
                                 stderr=err, start_new_session=True, env=child_env(cmd, key, key_env))
     (run / "pid").write_text(str(proc.pid))
     return proc
@@ -244,7 +245,7 @@ def finish(run: Path, key: str, budget: dict, job: dict) -> int:
         if IN_FLIGHT_RE.search(text) and not job.get("rerun"):
             time.sleep(poll_seconds())
             job["rerun"] = True
-            proc = start(run, job["command"], key, job.get("key_env") or "OPENROUTER_API_KEY")  # runs paused before key_env was stored
+            proc = start(run, job["command"], key, job.get("key_env") or "OPENROUTER_API_KEY", job["task_file"])  # runs paused before key_env was stored
             job["pid"] = proc.pid
             return supervise(run, key, budget, job, lambda: proc.poll() is None)
         if IN_FLIGHT_RE.search(text) or code in (42, 43, 44):  # reserved for the wrapper contracts
@@ -309,7 +310,7 @@ def main(argv: list) -> int:
         if len(argv) != 1 or not os.path.isfile(argv[0]):
             raise UsageError("usage: openrouter_run.py <task-file> | --resume RUN_ID | --stop RUN_ID")
         task_file = os.path.abspath(argv[0])
-        cmd = build_command(config, Path(task_file).read_text())
+        cmd = build_command(config)
     except UsageError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -326,7 +327,7 @@ def main(argv: list) -> int:
            # Kept in the job so a manual --resume still writes it.
            "last_message": os.environ.get("OPENROUTER_LAST_MESSAGE") if "--bare" in cmd else None}
     guard(job)
-    proc = start(run, cmd, key, key_env)
+    proc = start(run, cmd, key, key_env, task_file)
     job["pid"] = proc.pid
     return supervise(run, key, budget, job, lambda: proc.poll() is None)
 
