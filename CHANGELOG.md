@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.3 - 2026-12-20
+
+### Changed
+- `/setup` checks for the Codex CLI when `OPENROUTER_API_KEY` is set, and offers its install before the engine question
+  (non-Anthropic OpenRouter models need it; no login is needed).
+
 ## 0.27.2 - 2026-12-20
 
 ### Fixed
