@@ -622,3 +622,12 @@ def test_unavailable_engine_routes_like_a_disabled_one(config):
     for role in ("implementation", "review", "scout"):
         assert route(role, "complex", config, st, implementation_model="sonnet")["engine"] != "codex", role
     assert "codex is unavailable" in route("review", "complex", config, st, implementation_model="sonnet")["reason"]
+
+
+def test_openrouter_still_routes_with_codex_logged_out(config, monkeypatch):
+    """OpenRouter needs the Codex CLI installed, not a Codex login: a logged-out Codex leaves it routable, after a yes."""
+    enable_openrouter(config, monkeypatch)
+    s = state(claude="limited", claude_pct=0, codex="unavailable")
+    assert route("implementation", "standard", config, s, task_key="t1")["openrouter_offer"]
+    s["openrouter_approvals"] = {"t1": now_iso()}
+    assert route("implementation", "standard", config, s, task_key="t1")["engine"] == "openrouter"
