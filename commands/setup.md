@@ -15,10 +15,14 @@ never mention them again in this run.
 2. **Engines**: run `command -v codex`, and `codex login status` only when it is installed. Then ask one
    question, offering only what this machine supports:
    - **Claude only** (always offered; the default when Codex is not installed): no further engine checks.
-   - **Claude and Codex** (only when Codex is installed): if it is not logged in, tell the user to run
-     `! codex login`, or to choose Claude only. If Codex is missing, do not offer this option; mention the install
-     (`npm install -g @openai/codex`, then `codex login`) only if the user asks.
-   - **Claude, Codex and OpenRouter** (only with Codex ready): also runs step 6. OpenRouter's non-Anthropic models run through Codex.
+   - **Claude and Codex** (only when Codex is installed): the Codex subscription needs a login. If it is not logged
+     in, tell the user to run `! codex login`, or to choose another option. If Codex is missing, do not offer
+     this option; mention the install (`npm install -g @openai/codex`, then `codex login`) only if the user asks.
+   - **Claude and OpenRouter** (also runs step 6): OpenRouter's non-Anthropic models run through the Codex CLI, so
+     the CLI must be installed, but it needs no login and no Codex subscription. If the CLI is missing, offer the
+     install (`npm install -g @openai/codex`) and do not offer this option if the user declines it. Anthropic models
+     such as Fable run through headless Claude Code and need only the OpenRouter key.
+   - **Claude, Codex and OpenRouter** (only with Codex logged in): both of the above, plus step 6.
 
    Keep the answer for step 4. Claude only writes `"engines": {"codex": false, "openrouter": false}`.
 
@@ -30,9 +34,9 @@ never mention them again in this run.
      where `<existing command>` is the current command unchanged (if there is none, end
      after the `mv`, which leaves the status line blank). Show the before and after, and
      edit the file only on yes. Do not touch any other setting.
-   - `codex: null` with Codex chosen in step 2 just means no Codex session has run yet. Skip this line
+   - `codex: null` with a Codex option chosen in step 2 just means no Codex session has run yet. Skip this line
      for a Claude-only setup.
-   - Only when Codex was chosen in step 2: offer to append live Codex activity to the status line, whether or
+   - Only when a Codex option was chosen in step 2 (not Claude and OpenRouter alone): offer to append live Codex activity to the status line, whether or
      not usage tracking is already active. Derive the stable plugin cache directory by removing
      the version component from `${CLAUDE_PLUGIN_ROOT}`; status line commands run
      outside plugin context. Shell-quote that directory without single quotes in paths,
@@ -48,7 +52,7 @@ never mention them again in this run.
 4. **Project config**: if `.claude/orchestrator.config.json` is missing, ask
    "Create .claude/orchestrator.config.json with default orchestration settings?" On yes,
    copy `${CLAUDE_PLUGIN_ROOT}/templates/orchestrator.config.json`, then apply the engine choice from step 2
-   (Claude only: `engines.codex` and `engines.openrouter` false; with Codex: `engines.codex` true). Then detect the test,
+   (`engines.codex` true only for the options that use Codex, false otherwise; `engines.openrouter` is set in step 6). Then detect the test,
    lint and typecheck commands from the project's own files (`pyproject.toml`,
    `package.json` scripts, `Makefile`, CI config). Propose them, and write only the ones
    the user confirms. Leave the rest empty.
@@ -103,7 +107,8 @@ never mention them again in this run.
    only when `git status --porcelain -- <router> docs/agents .claude/rules` prints nothing; otherwise (as when
    setup just created or changed the router) ask the user to commit and then run it.
 
-6. **OpenRouter** (only when the user chose it in step 2; otherwise skip): never ask for or
+6. **OpenRouter** (only when the user chose it in step 2; otherwise skip). Its non-Anthropic models need the Codex
+   CLI installed (step 2), not logged in. Never ask for or
    print the API key, and never store it in the project; only check that the variable is set.
    1. Account: open https://openrouter.ai, sign in, then Settings -> Credits -> add credits.
    2. Ask the yearly allowance in USD, run
