@@ -195,6 +195,19 @@ def test_standard_task_ends_with_doc_updater(repo, write_config):
     assert out["result"]["docs"] == {"engine": "claude", "changed": True, "files": ["CLAUDE.md"]}
 
 
+def test_doc_updater_off_skips_the_docs_pass(repo, write_config):
+    write_config({"engines": {"codex": False}, "docs_sync": {"doc_updater": False}})
+    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    assert "docs" not in [c["label"] for c in out["calls"]]
+    assert out["result"]["docs"]["engine"] == "none"  # the pass never ran: its default result
+
+
+def test_doc_updater_mistyped_value_turns_the_pass_off(repo, write_config):
+    write_config({"engines": {"codex": False}, "docs_sync": {"doc_updater": "no"}})
+    out = run(repo, {"task": "add unit tests for parser", "agents": dict(SCOUT_AGENTS, docs=DOCS)})
+    assert "docs" not in [c["label"] for c in out["calls"]]
+
+
 def openrouter_docs(write_config, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("OPENROUTER_POLL_SECONDS", "0.2")

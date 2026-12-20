@@ -65,7 +65,7 @@ Read: `README.md` (Example commands), `docs/agents/rules/plugin-files.md` (Plugi
 
 Read: `docs/agents/architecture.md` (Engine state and routing), `skills/cost-aware-orchestration/references/routing-policy.md` (Task routes), `README.md` (Routing policy, Capability map)
 
-1. `templates/orchestrator.config.json`: `models` and `routing`.
+1. `templates/orchestrator.config.json`: `models` and `routing`. A model's `api` is `chat` (the default) or `decisions`; a decisions model may only be listed in `routing.decider`.
 2. `scripts/model_map.py` when the row format or resolution changes.
 3. `tests/test_model_map.py`, `tests/test_route_engine.py`, `tests/test_task_types.py`.
 4. `skills/cost-aware-orchestration/references/routing-policy.md` and the `README.md` routing tables.
@@ -95,7 +95,7 @@ Read: `docs/agents/architecture.md` (Engine state and routing), `README.md` (Per
 
 Read: `docs/AI_CONTEXT.md` (Verification, Commits and pull requests)
 
-1. `.claude-plugin/plugin.json`: bump `version` for any user-visible change.
+1. `.claude-plugin/plugin.json`: bump `version` for any user-visible change, and add its entry to `CHANGELOG.md`.
 2. `python3 scripts/docs_check.py report --since $(git merge-base HEAD origin/HEAD)`: every doc the branch made
    stale.
 3. Coverage: run `/cost-aware-orchestrator:docs-coverage` and handle the gaps it proposes.

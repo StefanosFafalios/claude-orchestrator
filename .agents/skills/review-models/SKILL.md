@@ -64,8 +64,8 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
   effort, cheapest-first, `low`. A config without `routing.docs` routes on `style_review`.
 - `decider` (the cheap tier classifier) has a single `standard` row: the cheapest models
   that reliably return tool-free JSON, score bar about the trivial implementation bar,
-  cheapest-first, effort `low`. Only its OpenRouter names are used; a model with `"api": "decisions"` may be listed only here; a config without
-  `routing.decider` has no decider.
+  cheapest-first, effort `low`. Only its OpenRouter names are used; a model with `"api": "decisions"`
+  may be listed only here; a config without `routing.decider` has no decider.
 - `research` rows come from search/research benchmarks, not coding scores: subscription models
   first, then OpenRouter-only search models (`sonar`, `sonar-reasoning-pro`, `sonar-deep-research`),
   never `fable`. Their `score` values are placeholders: keep them out of review and implementation rows.
