@@ -37,7 +37,7 @@ def read_arg(value: str | None) -> str:
 def git_diff(root: Path) -> str:
     """Staged and unstaged changes against HEAD, plus untracked file names."""
     def git(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, errors="replace", check=False)
 
     diff = git("diff", "HEAD")
     if diff.returncode != 0:  # No commits yet, or not a repository.
@@ -54,7 +54,8 @@ def git_diff(root: Path) -> str:
 def changed_names(root: Path) -> list:
     """Files changed against HEAD plus untracked files; ``[]`` outside git."""
     def names(*args: str) -> list:
-        out = subprocess.run(["git", *args, "-z"], cwd=root, capture_output=True, text=True, check=False)
+        out = subprocess.run(["git", *args, "-z"], cwd=root, capture_output=True, text=True, errors="replace",
+                             check=False)
         return [n for n in out.stdout.split("\0") if n] if out.returncode == 0 else []
 
     tracked = names("diff", "--name-only", "--relative", "HEAD") or names("diff", "--name-only", "--relative")

@@ -426,10 +426,17 @@ docs it verified unchanged and the README-type docs it leaves to you (`user_docs
 /cost-aware-orchestrator:engine-status
 /cost-aware-orchestrator:docs-sync          # or --since ORIG_HEAD after a pull
 /cost-aware-orchestrator:docs-coverage      # find what no doc covers; writes only what you approve
+/cost-aware-orchestrator:handoff save       # then /clear, and: handoff resume
 /cost-aware-orchestrator:session-usage
 /cost-aware-orchestrator:reset-engine-state
 /cost-aware-orchestrator:openrouter on    # or off; needs OPENROUTER_API_KEY to take effect
 ```
+
+`handoff` lets you stop on your own terms, for example when the context fills up. `save` writes the objective, tier,
+completed work, decisions, remaining work and latest test result to `.claude/orchestrator/handoffs/saved/<task-id>.md`.
+After `/clear` or in a new session, `resume` lists the saved handoffs (or takes a task id), shows the objective and
+remaining work, says whether the branch, commit or uncommitted changes differ, and continues at the saved tier or higher.
+Your code stays in the working tree: the file is notes, not a backup.
 
 The `request-feature` skill activates when you want orchestration behavior the plugin
 lacks: it checks existing features, then files a generic issue on the plugin's
