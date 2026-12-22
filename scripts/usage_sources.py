@@ -53,14 +53,17 @@ def codex_models_fetched_at() -> str | None:
     return value if isinstance(value, str) else None
 
 
-def openrouter_models() -> set[str] | None:
-    """Model ids from the OpenRouter models cache, or ``None`` when absent."""
+def openrouter_models(field: str = "models") -> set[str] | None:
+    """Model ids from the OpenRouter models cache, or ``None`` when absent.
+
+    ``field="reasoning"`` gives only the ids that accept a reasoning effort (absent in older caches).
+    """
     import openrouter_budget
     try:
         data = json.loads(openrouter_budget.models_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    models = data.get("models") if isinstance(data, dict) else None
+    models = data.get(field) if isinstance(data, dict) else None
     if not isinstance(models, list):
         return None
     return {model for model in models if isinstance(model, str)}

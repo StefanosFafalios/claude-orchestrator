@@ -35,7 +35,7 @@ Workflow:
 4. Run every routed step in one call (any role: implementation, review, style_review, docs,
    scout, architecture, research):
    python3 "<scripts>/orchestrate.py" step --role <role> --task-route <route> --task-id <task-id> --brief @<file>
-   (Bash `run_in_background` when it may run Codex; review and style add one
+   (Bash `run_in_background` when it may run Codex or OpenRouter research; review and style add one
    `--implementation-model` per model that wrote code; research adds `--query @<file>`). It
    routes, runs Codex or OpenRouter, falls back once per engine on exit 42/44 with a handoff,
    keeps full logs in `log_dir` and prints one short JSON object. Act on `status`:

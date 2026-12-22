@@ -69,6 +69,29 @@ def test_reasoning_only_for_reasoning_models_and_timeout_per_model(enabled, fake
     assert research_run.DEEP_TIMEOUT > research_run.TIMEOUT
 
 
+def test_high_effort_gets_the_long_timeout(enabled, monkeypatch):
+    ob.models_file().write_text(json.dumps({"models": ["v/m"], "reasoning": ["v/m"]}))
+    seen = []
+    monkeypatch.setattr(research_run, "chat", lambda body, config, state, timeout: seen.append(timeout) or {
+        "choices": [{"message": {"content": "report"}}]})
+    for model, effort in (("v/m", "medium"), ("v/m", "high"), ("perplexity/sonar", "high")):
+        research_run.research("q", model, effort, {}, {})
+    assert seen == [research_run.TIMEOUT, research_run.DEEP_TIMEOUT, research_run.TIMEOUT]
+
+
+def test_effort_follows_the_cached_catalog(enabled, fake_openrouter, tmp_path):
+    fake_openrouter.models = [{"id": "openai/gpt-6.3-astra", "supported_parameters": ["reasoning", "tools"]},
+                              {"id": "vendor/no-reasoning", "supported_parameters": ["tools"]},
+                              {"id": "perplexity/sonar"}]
+    assert ob.main(["refresh"]) == 0
+    path = tmp_path / "q.txt"
+    path.write_text("q")
+    for model in ("openai/gpt-6.3-astra", "vendor/no-reasoning", "perplexity/sonar"):
+        assert research_run.main(["--query-file", str(path), "--model", model, "--effort", "medium"]) == 0
+    sent = [json.loads(r["body"]).get("reasoning") for r in fake_openrouter.chat_requests]
+    assert sent == [{"effort": "medium"}, None, None]
+
+
 def test_web_plugin_only_for_non_perplexity_models(enabled, fake_openrouter, tmp_path, capsys):
     path = tmp_path / "q.txt"
     path.write_text("q")
