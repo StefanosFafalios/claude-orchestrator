@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.5 - 2026-12-22
+
+### Fixed
+- The cached OpenRouter model list now includes decisions models. OpenRouter's plain `/models` lists only text
+  models, so the Jev decider was never picked and every decision fell to the next model in the row.
+  After updating, run `/cost-aware-orchestrator:engine-status` once: it now refreshes the cached list.
+
+### Changed
+- `research.supercritical` runs `gpt-6.3-astra` at `medium`: top models go higher only when the user names an effort.
+- The `AI_CONTEXT.md` template tells agents to commit only when asked.
+
 ## 0.27.3 - 2026-12-20
 
 ### Changed

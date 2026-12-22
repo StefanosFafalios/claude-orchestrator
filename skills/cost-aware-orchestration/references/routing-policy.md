@@ -62,7 +62,8 @@ its descendants. Configurations with an opt-in `ask` row retain the ask flow.
 
 Effort precedence: a user-named supercritical effort, then the `ask` flow, then the row's
 optional `model_effort` entry for the picked model, then the row's `effort`. A user-named
-effort applies to whichever model the row picks, including a fallback from the top model.
+effort covers only the supercritical review and architecture rows; there it applies to whichever model the
+row picks, including a fallback from the top model.
 
 ## Implementation
 

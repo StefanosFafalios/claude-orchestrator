@@ -156,7 +156,7 @@ def test_shipped_top_models_stay_below_supercritical_review():
     for role, rows in routing.items():
         for task_route, entry in rows.items():
             if task_route != "supercritical":
-                assert not {"fable", "gpt-6.2-astra"} & set(entry["models"]), (role, task_route)
+                assert not {"fable", "gpt-6.3-astra"} & set(entry["models"]), (role, task_route)
 
 
 def test_codex_model_missing_from_account_falls_to_subscription(write_config, monkeypatch, usage_files):
@@ -170,6 +170,16 @@ def test_codex_model_missing_from_account_falls_to_subscription(write_config, mo
     assert "openrouter_offer" not in result
     s["openrouter_approvals"] = {"t1": now_iso()}  # a yes changes nothing while a subscription has room
     assert route("implementation", "standard", load_config(), s, task_key="t1")["engine"] == "claude"
+
+
+def test_shipped_top_models_run_at_medium():
+    """Owner rule: a top model never runs above medium unless the user names an effort."""
+    for role, rows in json.loads(TEMPLATE.read_text())["routing"].items():
+        for task_route, tier in rows.items():
+            for entry in (tier, *tier.get("types", {}).values()):
+                for model in {"fable", "gpt-6.3-astra"} & set(entry["models"]):
+                    effort = entry.get("model_effort", {}).get(model, entry["effort"])
+                    assert effort == "medium", (role, task_route, model)
 
 
 def test_shipped_top_models_only_in_supercritical_rows():

@@ -89,7 +89,8 @@ def fetch_key(key: str, timeout: float = 10) -> dict:
 
 
 def fetch_models(timeout: float = 30) -> list:
-    data = _get("/models", timeout)
+    # Plain /models lists only text models, which would hide the decider's decisions model (Jev).
+    data = _get("/models?output_modalities=text,decisions", timeout)
     if not isinstance(data, list):
         raise ValueError("unexpected /models response")
     return data

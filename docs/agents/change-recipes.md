@@ -15,7 +15,7 @@ Read: `docs/agents/architecture.md` (Repository map), `docs/AI_CONTEXT.md` (Codi
 5. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 6. Tests: `python3 -m pytest -q tests/test_<name>.py`, then `python3 -m pytest -q`.
 7. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-8. Commit the code and its docs together.
+8. When the owner asks for a commit, commit the code and its docs together.
 
 ## 2. Add or change a hook (hooks, scripts, tests, docs)
 
@@ -28,7 +28,7 @@ Read: `docs/agents/architecture.md` (Hooks, Docs sync), `README.md` (How it work
 5. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 6. Tests: `python3 -m pytest -q tests/test_hooks.py tests/test_docs_sync_stop.py`, then `python3 -m pytest -q`.
 7. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-8. Commit the code and its docs together.
+8. When the owner asks for a commit, commit the code and its docs together.
 
 ## 3. Add or change an agent (agents, routing config, tests, docs)
 
@@ -45,7 +45,7 @@ Read: `docs/agents/architecture.md` (Repository map, Engine state and routing), 
 6. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 7. Tests: `python3 -m pytest -q tests/test_hooks.py tests/test_model_map.py`, then `python3 -m pytest -q`.
 8. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-9. Commit the code and its docs together.
+9. When the owner asks for a commit, commit the code and its docs together.
 
 ## 4. Add or change a command (commands, tests, docs)
 
@@ -59,7 +59,7 @@ Read: `README.md` (Example commands), `docs/agents/rules/plugin-files.md` (Plugi
 4. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 5. Tests: `python3 -m pytest -q tests/test_docs_sync_command.py`, then `python3 -m pytest -q`.
 6. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-7. Commit the code and its docs together.
+7. When the owner asks for a commit, commit the code and its docs together.
 
 ## 5. Change routing rows or the capability map (config, routing, tests, docs)
 
@@ -75,7 +75,7 @@ Read: `docs/agents/architecture.md` (Engine state and routing), `skills/cost-awa
 7. Tests: `python3 -m pytest -q tests/test_model_map.py tests/test_route_engine.py tests/test_task_types.py`,
    then `python3 -m pytest -q`.
 8. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-9. Commit the code and its docs together.
+9. When the owner asks for a commit, commit the code and its docs together.
 
 ## 6. Add a config key (config, scripts, setup, tests, docs)
 
@@ -89,7 +89,7 @@ Read: `docs/agents/architecture.md` (Engine state and routing), `README.md` (Per
 6. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 7. Tests: the new test file, then `python3 -m pytest -q`.
 8. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-9. Commit the code and its docs together.
+9. When the owner asks for a commit, commit the code and its docs together.
 
 ## 7. Release (version, verification)
 
@@ -102,7 +102,7 @@ Read: `docs/AI_CONTEXT.md` (Verification, Commits and pull requests)
 4. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 5. Tests: `python3 -m pytest -q`.
 6. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-7. Commit the code and its docs together.
+7. When the owner asks for a commit, commit the code and its docs together.
 
 ## 8. Add an engine or integration (scripts, config, hooks, commands, tests, docs)
 
@@ -118,4 +118,4 @@ Read: `docs/agents/architecture.md` (Engine state and routing, OpenRouter runner
 8. Lint: `ruff check .` and `shellcheck scripts/*.sh`.
 9. Tests: `python3 -m pytest -q`.
 10. Docs check: `python3 scripts/docs_check.py report`; fix or verify every listed doc.
-11. Commit the code and its docs together.
+11. When the owner asks for a commit, commit the code and its docs together.
