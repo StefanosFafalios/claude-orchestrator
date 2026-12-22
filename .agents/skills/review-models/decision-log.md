@@ -324,7 +324,7 @@ Mistral smoke test only.
 ## 2026-12-22: Claude Opus 5.6 and Sonnet 5.6 replace 5.5 on OpenRouter (owner approved)
 
 - Owner decision: `anthropic/claude-opus-5.6` and `anthropic/claude-sonnet-5.6` replace the 5.5 slugs wherever
-  they are used. Scores are held until the benchmark results are read (see below). The Claude engine
+  they are used. Scores are held until each model has a second comparable benchmark (see below). The Claude engine
   (`opus`, `sonnet` aliases) already follows the newest release and is unchanged.
 - Catalog check (`catalog.py`, free): both slugs list tool calling, 1M context, blended $8.00 (Opus) and
   $4.00 (Sonnet) per Mtok, the same prices as the 5.5 slugs. No paid smoke test: the `anthropic` provider
