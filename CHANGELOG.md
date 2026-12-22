@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0 - 2026-12-22
+
+### Added
+- `/cost-aware-orchestrator:handoff save` writes the current task's objective, completed work, decisions, remaining
+  work and tier to a local file; `resume` continues it in a new session and says whether the branch or working tree
+  changed. It works with Claude alone and adds nothing to the conversation until it is used.
+
 ## 0.29.0 - 2026-12-22
 
 ### Changed

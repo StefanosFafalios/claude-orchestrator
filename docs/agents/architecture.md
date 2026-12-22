@@ -53,6 +53,12 @@ task above it. `smart-task.js` does this for its own plans and resumes an unfini
 same task id (at the review when every task is done; `plan --next --reviewed` marks a passed review, after
 which a rerun plans afresh).
 
+`scripts/saved_handoff.py` (`/cost-aware-orchestrator:handoff`) saves a handoff when the user asks, not on a limit. It adds
+a first-line JSON comment (tier, branch, commit, a hash of the uncommitted work without the plugin's own state) and the
+decisions to `write_handoff.py`'s document, in
+`.claude/orchestrator/handoffs/saved/` so a later fallback with the same task id cannot overwrite it.
+`show` leaves out the project rules, diff and output contract, and reports what changed in git since the save.
+
 ## Docs sync
 
 `scripts/docs_check.py report [--since <ref>]` reports which instruction docs the working tree made stale:
