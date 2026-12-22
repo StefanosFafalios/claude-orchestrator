@@ -345,3 +345,12 @@ Mistral smoke test only.
 - Not changed: the 5.5 mentions in the 2026-11 to 2026-12-19 log entries and in `.superpowers/` and `.claude/orchestrator/`
   (history).
 - Spend: none.
+
+## 2026-12-22: medium cap on supercritical research, Jev reachable again
+
+- `research.supercritical`: `model_effort` holds `gpt-6.3-astra` at `medium` (owner rule: top models never run
+  higher unless the user names it). `opus` and `sonar-deep-research` stay at the row's `high`.
+- `jev` was never picked: OpenRouter's plain `/models` lists only text models, so the cached list lacked
+  `~typesafe/jev-latest` and the router fell to `glm-5.3-flash`. `openrouter_budget.fetch_models` now asks for
+  `output_modalities=text,decisions`; every mapped slug is in that list (checked 2026-12-22).
+- Model ids and routing order unchanged. Plugin 0.27.4 to 0.27.5. Spend: none.

@@ -120,7 +120,7 @@ class FakeOpenRouter:
                     if not self.headers.get("Authorization", "").startswith("Bearer "):
                         return self._send(401, {"error": "unauthorized"})
                     return self._send(200, {"data": outer.key_data})
-                if self.path == "/models":
+                if self.path == "/models?output_modalities=text,decisions":  # plain /models omits Jev
                     return self._send(200, {"data": outer.models})
                 if self.path == "/redirect":  # elsewhere: a redirect must not resend the key there
                     self.send_response(302)

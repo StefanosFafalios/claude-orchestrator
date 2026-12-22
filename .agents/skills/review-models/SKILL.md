@@ -11,7 +11,7 @@ map in `templates/orchestrator.config.json`:
 - `models`: canonical model id -> `{score, engines: {claude|codex|openrouter: name}}`
 - `routing`: role (`scout`, `architecture`, `implementation`, `review`, `style_review`, `docs`, `decider`, `research`) ->
   route (`trivial`, `standard`, `complex`, `critical`, `supercritical`) ->
-  `{models: [ranked ids], effort}`. Supercritical effort is `"medium"` (owner rule: never higher unless the user names it). `implementation.supercritical`
+  `{models: [ranked ids], effort}`. Top models (`fable`, `gpt-6.3-astra`) run at `"medium"` (owner rule: never higher unless the user names it). `implementation.supercritical`
   reuses the critical row: top models never implement.
 
 Never update the map unattended; every change passes owner approval (step 4).
@@ -19,7 +19,7 @@ Never update the map unattended; every change passes owner approval (step 4).
 ## 1. Catalog
 
 ```bash
-python3 .claude/skills/review-models/catalog.py > /tmp/catalog.json   # or --input saved.json
+python3 .agents/skills/review-models/catalog.py > /tmp/catalog.json   # or --input saved.json
 ```
 
 Fetches the public `/models` list (`OPENROUTER_API_BASE` overrides the host) and keeps models
@@ -28,8 +28,7 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
 
 ## 2. Evidence
 
-- Coding/agentic benchmarks only: SWE-bench Verified, Terminal-Bench, Artificial Analysis
-  coding/intelligence index, or equivalents.
+- Coding/agentic benchmarks only. `composite.md` names the ones the score uses.
 - Record every score with its source URL and date.
 - OpenRouter usage rankings are popularity, not quality evidence. Ignore them.
 - Fold the scores into one composite `score` 0-100 and write it to `models.<id>.score`. The method is
@@ -47,7 +46,8 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
 - Set a row's `model_effort` only from benchmark results measured at different effort
   levels: a model's override is the cheapest effort whose score still meets the row's bar,
   so a stronger model may get a lower effort and a weaker fallback a higher one. No
-  evidence, no override; never put `fable` above `medium` (owner rule).
+  evidence, no new override, except to hold a top model at `medium` in a higher-effort row (owner rule).
+  The shipped `opus` at `high` in the supercritical `architecture` row stays.
 - Coverage: for every model an implementation row can pick on a Claude-only or a
   Codex-only setup, the review row for that route must hold a different model on the same
   engine scoring at least as high, or within 4 points when the row holds nothing stronger
@@ -58,8 +58,9 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
   on purpose.
 - Never add a model below the quality bar just to give an engine work (no Codex-only tails):
   unavailable Codex names are skipped automatically.
-- `supercritical` rows hold only the top models, and top models (`fable`, `gpt-6.3-astra`) appear
-  in no other row (owner rule; Fable runs only on OpenRouter): their effort is `medium` unless the user explicitly names an override.
+- The supercritical `review` row holds only the top models (`fable`, `gpt-6.3-astra`); the supercritical
+  `architecture` row adds `opus` last, for when they cannot run. Top models appear only in supercritical
+  rows (owner rule; Fable runs only on OpenRouter): their effort is `medium` unless the user explicitly names an override.
 - `docs` (the end-of-task doc updater) follows the `style_review` rule: the same models and
   effort, cheapest-first, `low`. A config without `routing.docs` routes on `style_review`.
 - `decider` (the cheap tier classifier) has a single `standard` row: the cheapest models
@@ -89,6 +90,8 @@ for the owner's approval before touching any file.
    bump does not bump twice.)
 3. Check every OpenRouter slug for free: it must appear in `catalog.py` output (the slug
    exists and lists `tools`); drop or fix any that does not. No model call, no spend.
+   Exempt, because `catalog.py` filters them out by design: `sonar*` (no tool calling;
+   `research_run.py` calls them directly) and `"api": "decisions"` models (the Jev `~` alias).
 4. Paid smoke test, only when needed: a slug from a provider no mapped model has passed yet,
    or a slug that failed in real use. Run the cheapest such slug of that provider (a pass
    covers the provider's path for its pricier models):
@@ -97,8 +100,8 @@ for the owner's approval before touching any file.
    Plugin plumbing tests never need a mapped model: use a `:free` slug or the cheapest one,
    with a throwaway task (free providers may log prompts; never send project code).
    This spends real money with the owner's key: get explicit owner approval first, and never
-   print or store the key. Drop models that fail tool calls. The 2026-11-19 run of all
-   11 slugs cost $1.19; providers anthropic, openai, google and deepseek have passed.
-5. Append a dated entry to `.claude/skills/review-models/decision-log.md`: what changed,
+   print or store the key. Drop models that fail tool calls. `decision-log.md` records which
+   providers have passed and what each run cost.
+5. Append a dated entry to `.agents/skills/review-models/decision-log.md`: what changed,
    evidence links, and the spend of the smoke tests.
 6. Run `python3 -m pytest -q && ruff check .`.

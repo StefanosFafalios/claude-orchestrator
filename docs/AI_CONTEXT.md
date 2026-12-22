@@ -29,7 +29,7 @@ project's `.claude/orchestrator.config.json`.
 4. Implement, with an offline test for every behavior change.
 5. Run the verification commands below.
 6. Run `python3 scripts/docs_check.py report` and fix or verify every doc it lists.
-7. Commit the code and its docs together.
+7. When the owner asks for a commit, commit the code and its docs together.
 
 After adding a package or integration, run `/cost-aware-orchestrator:docs-coverage` to find what no doc covers.
 
