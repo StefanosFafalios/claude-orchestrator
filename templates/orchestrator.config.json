@@ -132,7 +132,7 @@
       "score": 93,
       "engines": {
         "claude": "opus",
-        "openrouter": "anthropic/claude-opus-5.5"
+        "openrouter": "anthropic/claude-opus-5.6"
       }
     },
     "gemini-4-carbon": {
@@ -145,7 +145,7 @@
       "score": 89,
       "engines": {
         "claude": "sonnet",
-        "openrouter": "anthropic/claude-sonnet-5.5"
+        "openrouter": "anthropic/claude-sonnet-5.6"
       }
     },
     "gpt-6.2-sol": {
@@ -511,7 +511,7 @@
     }
   },
   "map_meta": {
-    "reviewed": "2026-12-19",
+    "reviewed": "2026-12-22",
     "log": ".claude/skills/review-models/decision-log.md"
   }
 }

@@ -320,3 +320,28 @@ Mistral smoke test only.
   per-type rows apply, and a boolean research value is no longer read as a flag. Known limit: if the Jev call
   fails, the decider exits 3 and the session model classifies; GLM is not tried. A retry on the next model
   of the row would need model-level exclusion in the router and is not built yet.
+
+## 2026-12-22: Claude Opus 5.6 and Sonnet 5.6 replace 5.5 on OpenRouter (owner approved)
+
+- Owner decision: `anthropic/claude-opus-5.6` and `anthropic/claude-sonnet-5.6` replace the 5.5 slugs wherever
+  they are used. Scores are held until the benchmark results are read (see below). The Claude engine
+  (`opus`, `sonnet` aliases) already follows the newest release and is unchanged.
+- Catalog check (`catalog.py`, free): both slugs list tool calling, 1M context, blended $8.00 (Opus) and
+  $4.00 (Sonnet) per Mtok, the same prices as the 5.5 slugs. No paid smoke test: the `anthropic` provider
+  has passed earlier.
+- Evidence read on 2026-12-22:
+  - Artificial Analysis leaderboard (https://artificialanalysis.ai/leaderboards/models): Claude Opus 5.6 Max,
+    Default Fallback = 65; Claude Sonnet 5.6 Max, Default Fallback = 59; Claude Fable 5.2 Max, Default Fallback
+    = 62 (the reference). The page shows no index version, but the reference row is on the same page.
+  - Terminal-Bench (https://benchlm.ai/benchmarks/terminalBench2, table dated 2026-12-21): Opus 5.6 = 73.0% and
+    Sonnet 5.6 = 67.9%, listed only under "Results reported by model developers" (Anthropic system card). Not on
+    any official board, so not used.
+- Composite (`composite.md`): each model has one usable benchmark, so neither is scored (rule 5). The cheap-role
+  exception (rule 9) does not apply to these roles. Holds: `opus` 93 and `sonnet` 89 stay. Single values
+  recorded for later: Opus 5.6 = 65 / 62 = 104.8 (105); Sonnet 5.6 = 59 / 62 = 95.2 (95).
+- Rows unchanged: model ids and routing order are the same. Edits: `models.opus.engines.openrouter`,
+  `models.sonnet.engines.openrouter`, `map_meta.reviewed` (2026-12-22), `tests/test_route_engine.py` (two
+  OpenRouter-offer assertions), plugin 0.27.3 to 0.27.4.
+- Not changed: the 5.5 mentions in the 2026-11 to 2026-12-19 log entries and in `.superpowers/` and `.claude/orchestrator/`
+  (history).
+- Spend: none.
