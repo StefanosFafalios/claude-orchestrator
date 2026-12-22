@@ -103,7 +103,7 @@ hook blocks on it once each time it drifts.
 
 ## OpenRouter runners
 
-`scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key, model and account-credits caches (credits are fetched only by `verify`/`refresh`);
+`scripts/openrouter_budget.py` derives spend caps and owns the OpenRouter key, model and account-credits caches (credits are fetched only by `verify`/`refresh`; the model list also records which models accept a reasoning effort, and `model_list_lines` gives `status` its warnings about skipped models and an old list);
 `scripts/openrouter_run.py` runs OpenRouter models through the Codex CLI (installed, not logged in: the OpenRouter key is its provider key, so no Codex subscription is used) and supervises spend (window caps plus a
 `per_run_usd` allowance; context compacted at 64k tokens); `anthropic/*` models run through `claude -p --bare`
 against OpenRouter's Anthropic API instead, for prompt caching. `scripts/review_run.py` runs OpenRouter
@@ -117,7 +117,7 @@ nothing; a decisions-model answer that is unusable, or an HTTP 400 or 404 from i
 default 0.9): the session then asks the user.
 
 `scripts/research_run.py` is the OpenRouter research runner (one chat call, redacted and capped generic query,
-report with sources; exit 42 on a usage limit). `workflows/smart-task.js` `researchPass` runs it, the
+the routed effort only for models the cached list marks as accepting one, report with sources; exit 42 on a usage limit). `workflows/smart-task.js` `researchPass` runs it, the
 `researcher` agent or Codex with `CODEX_SEARCH=1` when the decider flags `needs_research`; OpenRouter never
 receives the task text. The `Cost:` line a research report prints is not written to the cached spend snapshot,
 so the cap check can lag until the next `/key` refresh.

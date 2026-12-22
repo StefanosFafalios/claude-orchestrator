@@ -1,10 +1,13 @@
 import json
+import os
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
 import openrouter_budget as ob
 import pytest
+from conftest import TEMPLATE
 from engine_state import ConfigError, load_config, load_state, sync_usage
 from engine_state import main as engine_state_main
 from usage_sources import observation, openrouter_models, openrouter_usage
@@ -109,6 +112,31 @@ def test_models_cache():
     assert openrouter_models() is None
     ob.models_file().write_text(json.dumps({"models": ["a/b"]}))
     assert openrouter_models() == {"a/b"}
+
+
+def test_status_names_routed_models_the_cached_list_lacks(project, monkeypatch, write_config, capsys):
+    def status():
+        assert engine_state_main(["status"]) == 0
+        captured = capsys.readouterr()
+        json.loads(captured.out)  # warnings never touch the JSON on stdout
+        return captured.err
+
+    monkeypatch.setenv("ORCHESTRATOR_DEFAULT_CONFIG", str(TEMPLATE))  # the shipped rows, Jev included
+    write_config({"engines": {"openrouter": True}})
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    assert "model list" not in status()  # no cache: nothing is skipped
+    slugs = {m["engines"]["openrouter"] for m in load_config()["models"].values() if "openrouter" in m["engines"]}
+    ob.models_file().write_text(json.dumps({"models": sorted(slugs)}))
+    assert "model list" not in status()
+    old = time.time() - 10 * DAY
+    os.utime(ob.models_file(), (old, old))
+    assert "10 day(s) old" in status()
+    ob.models_file().write_text(json.dumps({"models": sorted(slugs - {"~typesafe/jev-latest"})}))
+    err = status()
+    assert "lacks jev (~typesafe/jev-latest): skipped in decider.standard" in err and err.count("lacks") == 1
+    assert "0 day(s) old" in err and "renamed or removed" in err
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert "model list" not in status()  # OpenRouter is off: its list does not matter
 
 
 def test_refresh_and_verify_use_the_api(project, monkeypatch, fake_openrouter, capsys):

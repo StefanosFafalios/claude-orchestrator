@@ -24,6 +24,7 @@ from pathlib import Path
 
 CACHE_DIR = Path.home() / ".cache" / "cost-aware-orchestrator"
 CREDITS_FILE_NAME = "openrouter-credits.json"
+MODELS_STALE_DAYS = 7
 SNAPSHOT_FIELDS = ("usage_daily", "usage_weekly", "usage_monthly", "limit", "limit_remaining", "limit_reset")
 
 
@@ -211,6 +212,30 @@ def credits_line(config: dict) -> str | None:
     return f"credits ${cached['left']:.2f} left of ${cached['total_credits']:.2f} (checked {checked})"
 
 
+def model_list_lines(config: dict) -> list[str]:
+    """Status warnings: routed models the cached list lacks (the router skips them) and an old list."""
+    import model_map
+    from usage_sources import openrouter_models
+    available = openrouter_models()
+    if available is None:  # no cache: the router skips nothing
+        return []
+    days = int((time.time() - models_file().stat().st_mtime) // 86400)
+    skipped: dict = {}
+    for role in model_map.ROLES:
+        for route, entry in config["routing"].get(role, {}).items():
+            if (role, route) in model_map.UNUSED:
+                continue
+            for model in sorted(model_map._named_models(entry)):  # type rows included
+                slug = config["models"][model]["engines"].get("openrouter")
+                if slug and slug not in available:
+                    skipped.setdefault(f"{model} ({slug})", []).append(f"{role}.{route}")
+    lines = [f"OpenRouter model list lacks {name}: skipped in {', '.join(rows)}" for name, rows in skipped.items()]
+    if skipped or days >= MODELS_STALE_DAYS:
+        lines.append(f"OpenRouter model list is {days} day(s) old: run openrouter_budget.py refresh"
+                     + ("; a model still missing after that was renamed or removed" if skipped else ""))
+    return lines
+
+
 def _num(value) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
 
@@ -310,8 +335,10 @@ def _cmd_refresh(config: dict) -> int:
     try:
         if key:
             write_snapshot(fetch_key(key), time.time())
-        models = [m["id"] for m in fetch_models() if isinstance(m, dict) and isinstance(m.get("id"), str)]
-        _write_json(models_file(), {"models": models})
+        models = [m for m in fetch_models() if isinstance(m, dict) and isinstance(m.get("id"), str)]
+        _write_json(models_file(), {
+            "models": [m["id"] for m in models],
+            "reasoning": [m["id"] for m in models if "reasoning" in (m.get("supported_parameters") or [])]})
     except (OSError, ValueError) as exc:
         print(f"refresh failed: {exc}", file=sys.stderr)
         return 1

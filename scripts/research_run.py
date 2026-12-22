@@ -22,6 +22,7 @@ import urllib.request
 
 import openrouter_budget as ob
 from engine_state import EFFORTS, ConfigError, effective_status, engine_enabled, load_config, load_synced_state, redact
+from usage_sources import openrouter_models
 
 TIMEOUT = 120
 DEEP_TIMEOUT = 540  # deep-research models search for minutes; stay under the workflow's 600 s bash cap
@@ -68,11 +69,19 @@ def cost_line(answer: dict) -> str:
     return f"\n\nCost: ${cost:.4f}" if isinstance(cost, (int, float)) and not isinstance(cost, bool) else ""
 
 
+def _takes_effort(model: str) -> bool:
+    """Whether the model accepts a reasoning effort: plain search models do not."""
+    listed = openrouter_models("reasoning")
+    if listed is None:  # a cache from before ``refresh`` recorded it: judge by the name
+        return "reasoning" in model or "deep-research" in model
+    return model in listed
+
+
 def research(query: str, model: str, effort: str | None, config: dict, state: dict) -> str:
     body = {"model": model,
             "messages": [{"role": "system", "content": INSTRUCTIONS},
                          {"role": "user", "content": redact(query)[:MAX_QUERY_CHARS]}]}  # redact first: a cut token would slip past
-    if effort and ("reasoning" in model or "deep-research" in model):  # plain search models take no such field
+    if effort and _takes_effort(model):
         body["reasoning"] = {"effort": effort}
     if not model.startswith("perplexity/"):  # only Perplexity models search on their own
         body["plugins"] = [{"id": "web"}]
