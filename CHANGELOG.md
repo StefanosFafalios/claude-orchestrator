@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.0 - 2026-12-22
+
+### Added
+- `/cost-aware-orchestrator:setup` offers a status line segment with the model and context usage, such as
+  `Opus 5.6 | context 14% used`, in every engine setup. It costs no tokens. Run setup again to add it.
+
+### Changed
+- Setup separates the status line segments with ` | `, including Codex activity.
+
 ## 0.27.6 - 2026-12-22
 
 ### Added
