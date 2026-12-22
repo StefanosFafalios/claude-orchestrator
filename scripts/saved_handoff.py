@@ -59,7 +59,8 @@ def git(root: Path, *args: str) -> bytes | None:
 def fingerprint(path: Path) -> bytes:
     if path.is_symlink():
         return b"link " + os.fsencode(os.readlink(path))
-    if (path / ".git").exists():  # a submodule or nested repository; without .git, git would answer for the outer one
+    top = git(path, "rev-parse", "--show-toplevel") if (path / ".git").exists() else None
+    if top and path.samefile(os.fsdecode(top.rstrip(b"\n"))):  # a nested repository, not a broken one inside the outer
         state = git_state(path)
         return f"repository {state and (state['head'], state['tree'])}".encode()
     if path.exists() and not path.is_file():  # opening a pipe would hang
@@ -82,14 +83,16 @@ def git_state(root: Path) -> dict | None:
         return None
     top_dir = Path(os.fsdecode(top.rstrip(b"\n")))
     head = (git(root, "rev-parse", "--verify", "-q", "HEAD") or b"").decode().strip()
-    names = b"".join(git(top_dir, *command, "-z", *WORK_ONLY) or b"" for command in (
-        ("diff", "--name-only", "--no-renames", head or EMPTY_TREE), ("ls-files", "--others", "--exclude-standard")))
+    listings = [git(top_dir, *command, "-z", *WORK_ONLY) for command in (
+        ("diff", "--name-only", "--no-renames", head or EMPTY_TREE), ("ls-files", "--others", "--exclude-standard"))]
+    names = b"".join(listing or b"" for listing in listings)
     digest = hashlib.sha256()
     for name in sorted(set(names.split(b"\0")) - {b""}):  # contents, not the index: staging is no change
         path = top_dir / os.fsdecode(name)
         digest.update(name + b"\0" + fingerprint(path) + b"\0")
     branch = os.fsdecode(git(root, "branch", "--show-current") or b"").strip()
-    return {"branch": branch or "(detached)", "head": head, "tree": digest.hexdigest()}
+    return {"branch": branch or "(detached)", "head": head,
+            "tree": "" if None in listings else digest.hexdigest()}  # "": git could not list the changes
 
 
 def changes(saved: dict | None, now: dict | None) -> list:
@@ -100,7 +103,9 @@ def changes(saved: dict | None, now: dict | None) -> list:
         found.append(f"branch was {saved['branch']}, now {now['branch']}")
     if saved["head"] != now["head"]:
         found.append(f"commit was {saved['head'][:12] or '(none)'}, now {now['head'][:12] or '(none)'}")
-    if saved["tree"] != now["tree"]:
+    if not (saved["tree"] and now["tree"]):
+        found.append("git could not list the uncommitted changes, so they were not compared")
+    elif saved["tree"] != now["tree"]:
         found.append("the uncommitted changes differ")
     return found
 

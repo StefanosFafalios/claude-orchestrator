@@ -12,7 +12,8 @@ This works with Claude alone and needs no engine to be limited.
 
 1. Do no more task work. Write the notes from this conversation, for a reader who has none of it. Leave out
    credentials and anything the code or the diff already shows.
-2. Use the task's tier (the last `route=<tier>`), never a lower one. For the id, use the task id already in
+2. Use the highest `route=<tier>` stated for the task being saved, never one stated for this command or other
+   bookkeeping; with none stated, judge the task itself. For the id, use the task id already in
    use (progress and approvals are kept under it), else the user's, else a short one from the objective: letters,
    digits and dashes, at most 64. Run:
 

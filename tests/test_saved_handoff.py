@@ -194,6 +194,15 @@ def test_nested_repository_edits_and_special_files(committed, save, run):
     assert "uncommitted changes differ" in run("show", "t1")[1]
 
 
+def test_broken_repositories(committed, save, run):
+    (committed / "app.py").unlink()
+    (committed / "app.py" / ".git").mkdir(parents=True)  # git answers for the outer repository here
+    assert save()[0] == 0
+    assert "same as when saved" in run("show", "t1")[1]
+    (committed / ".git" / "index").write_bytes(b"broken")
+    assert "were not compared" in run("show", "t1")[1]
+
+
 def test_engine_fallback_with_the_same_id_keeps_the_saved_handoff(save, run):
     save("t1", "critical")
     assert write_handoff.main(["--task-id", "t1", "--objective", "x", "--task-route", "critical", "--source-engine",
@@ -233,5 +242,5 @@ def test_command_keeps_its_contract():
     front = text.split("---\n", 2)[1]
     assert "description:" in front and "disable-model-invocation: true" in front  # costs no context until used
     for needle in ('saved_handoff.py" save', 'saved_handoff.py" list', 'saved_handoff.py" show', "Before any change",
-                   "CHANGED", "never falls below the saved one", "/clear", "Do not commit"):
+                   "CHANGED", "never falls below the saved one", "never one stated for this command", "/clear", "Do not commit"):
         assert needle in text, needle
