@@ -39,6 +39,10 @@ commands. Hooks never use the network.
 - Claude Code with plugin support. `/smart-task` uses the Workflow tool when your account has it;
   otherwise it runs the same steps inline with regular subagents.
 - `python3` (3.11+ recommended; the scripts also run on 3.8+), `bash`, `git`.
+  The hooks call Python by the exact name `python3`, so `python3 --version` must print a version.
+- On Windows, use WSL with `python3` installed inside it: some OpenRouter job control needs Unix. A
+  "Python was not found; run without arguments to install from the Microsoft Store" hook error means
+  `python3` is only the Windows placeholder, even if `python` or `py` works.
 - Optional: a Codex subscription, through the [Codex CLI](https://github.com/openai/codex) logged in (`codex login`).
 - Optional: an [OpenRouter](https://openrouter.ai) account and API key. OpenRouter's non-Anthropic models run
   through the Codex CLI: the CLI must be installed, but it needs **no login and no Codex subscription**. Anthropic
