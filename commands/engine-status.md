@@ -5,7 +5,8 @@ allowed-tools: Bash
 
 If `engines.openrouter` is true, first run
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/openrouter_budget.py" verify`: it refreshes the credits cache that
-the status command reads. Then run:
+the status command reads. Then run the same script with `refresh`: it updates the cached model list the
+router checks, so a list cached by an older version cannot hide a routed model. Then run:
 
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine_state.py" status --check-login
 

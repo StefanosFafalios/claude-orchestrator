@@ -497,7 +497,10 @@
           "gpt-6.3-astra",
           "sonar-deep-research"
         ],
-        "effort": "high"
+        "effort": "high",
+        "model_effort": {
+          "gpt-6.3-astra": "medium"
+        }
       }
     },
     "decider": {

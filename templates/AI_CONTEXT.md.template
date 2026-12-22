@@ -12,7 +12,7 @@ put reference material in docs/agents/, listed in the docs table below.
 4. Implement the change.
 5. Lint and test with the commands below.
 6. Run the plugin's docs check and fix the docs it lists.
-7. Commit the code and its docs together.
+7. When asked to commit, commit the code and its docs together.
 
 After adding a package or integration, run /cost-aware-orchestrator:docs-coverage to find what no doc covers.
 For a project without these docs yet, run /cost-aware-orchestrator:docs-coverage --baseline.
