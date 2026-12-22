@@ -127,7 +127,7 @@ so the cap check can lag until the next `/key` refresh.
 `scripts/usage_sources.py` reads observed quota from local files only (Claude status line input, Codex session
 logs); `engine_state.sync_usage` applies it.
 
-`scripts/context_status.py` (model and context usage) and `scripts/codex_status.py` (live Codex activity) print
+`scripts/context_status.py` (model, folder and context bar) and `scripts/codex_status.py` (live Codex activity) print
 status line segments from the same input. `commands/setup.md` holds the command that joins them, and
 `tests/test_context_status.py` runs that command. They print nothing instead of an error.
 

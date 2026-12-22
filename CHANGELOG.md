@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0 - 2026-12-22
+
+### Changed
+- The context status line segment shows the model, the folder and a colored ten-block bar, such as
+  `Opus 5.6 │ my-project █░░░░░░░░░ 14%`: green, yellow from 50%, orange from 65%, blinking red with a 💀 from 80%.
+  Installed segments change with the update; there is no need to run setup again.
+
 ## 0.28.0 - 2026-12-22
 
 ### Added
