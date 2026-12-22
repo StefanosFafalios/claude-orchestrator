@@ -328,10 +328,10 @@ def test_shipped_critical_implementation_moves_to_opus_on_openrouter(write_confi
     s = state(claude="limited", claude_pct=0)
     offered = route("implementation", "critical", config, s, task_key="t1")
     assert offered["engine"] == "none"
-    assert offered["openrouter_offer"]["model"] == "anthropic/claude-opus-5.5"
+    assert offered["openrouter_offer"]["model"] == "anthropic/claude-opus-5.6"
     s["openrouter_approvals"] = {"t1": now_iso()}
     result = route("implementation", "critical", config, s, task_key="t1")
-    assert (result["engine"], result["model"], result["canonical_model"]) == ("openrouter", "anthropic/claude-opus-5.5", "opus")
+    assert (result["engine"], result["model"], result["canonical_model"]) == ("openrouter", "anthropic/claude-opus-5.6", "opus")
     assert result["requires_human_review"] is False
 
 
