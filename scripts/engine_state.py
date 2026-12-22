@@ -499,9 +499,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command in ("status", "sync"):
         state = load_synced_state(config)
-        from openrouter_budget import credits_line  # lazy: only status and sync touch the OpenRouter cache
+        from openrouter_budget import credits_line, model_list_lines  # lazy: only status and sync touch the OpenRouter cache
         if line := credits_line(config):
             print(line, file=sys.stderr)
+        if engine_enabled(config, "openrouter"):
+            for line in model_list_lines(config):
+                print(line, file=sys.stderr)
         if getattr(args, "check_login", False):
             # shortcut: the login check (a subprocess, up to 10 s) runs unlocked; a concurrent state write during this manual command can be lost.
             if check_codex_login(state, config):

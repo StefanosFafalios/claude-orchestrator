@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.6 - 2026-12-22
+
+### Added
+- `engine_state.py status` warns when the cached OpenRouter model list lacks a routed model (the router then does
+  not use it through OpenRouter),
+  names the rows it affects, and says when the list is a week old or more.
+
+### Fixed
+- OpenRouter research sends the routed effort to every model that accepts one, judged by OpenRouter's catalog
+  instead of the model's name. Run `/cost-aware-orchestrator:engine-status` once after updating to record it.
+
 ## 0.27.5 - 2026-12-22
 
 ### Fixed
