@@ -99,7 +99,7 @@ Codex: installed, not logged in. Which engines should orchestration use?
 Usage tracking: Claude status line not saved yet. Add the save step in front of
   your status line command? (shows the before and after first)
 > yes
-Show context usage in the status line, e.g. "Opus 5.6 | context 14% used"? > yes
+Show context usage in the status line, e.g. "Opus 5.6 │ my-project █░░░░░░░░░ 14%"? > yes
 Create .claude/orchestrator.config.json with default settings? > yes
 Detected test "pytest -q", lint "ruff check ." (pyproject.toml). Write these? > yes
 Instruction files: AGENTS.md and CLAUDE.md point to docs/AI_CONTEXT.md. Apply? > yes
@@ -314,9 +314,10 @@ counts as unused, so a `limited` engine recovers on its own. A newer manual
 `/cost-aware-orchestrator:setup` adds one save step in front of your existing status line
 command. Turn syncing off with `"usage_sync": false`.
 
-Setup can also add a context segment to the status line, such as `Opus 5.6 | context 14% used`. It is always
-visible, prints Claude Code's own `context_window.used_percentage`, and costs no tokens: nothing reaches the
-conversation. It stays blank until Claude Code reports usage, and setup skips it when your status line already
+Setup can also add a context segment to the status line, such as `Opus 5.6 │ my-project █░░░░░░░░░ 14%`. The bar is green, yellow
+from 50%, orange from 65% and blinking red with a 💀 from 80%. It is always visible, shows Claude Code's own
+`context_window.used_percentage`, and costs no tokens: nothing reaches the conversation. The bar appears once
+Claude Code reports usage, and setup skips it when your status line already
 shows context usage. Projects set up earlier get it by running setup again.
 
 ## Per-project setup

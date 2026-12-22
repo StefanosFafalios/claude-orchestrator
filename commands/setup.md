@@ -45,7 +45,7 @@ never mention them again in this run.
      They cost no tokens. A segment whose script name is already in the command is installed: do not ask about it
      again, and keep it in the rebuilt command, once. Keep an installed Codex segment even when this project does not
      use Codex, because the status line is shared by all projects.
-     - **Context usage** (`context_status.py`): always visible, for example `Opus 5.6 | context 14% used`. Do not
+     - **Context usage** (`context_status.py`): always visible, a colored bar such as `Opus 5.6 │ my-project █░░░░░░░░░ 14%`. Do not
        offer it when the user's own status line already shows context usage: run the user's own part with
        `~/.claude/statusline-input.json` as its input and look for context usage in the output, or check whether its
        script reads `context_window`.
