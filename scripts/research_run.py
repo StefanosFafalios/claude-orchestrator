@@ -25,7 +25,7 @@ from engine_state import EFFORTS, ConfigError, effective_status, engine_enabled,
 from usage_sources import openrouter_models
 
 TIMEOUT = 120
-DEEP_TIMEOUT = 540  # deep-research models search for minutes; stay under the workflow's 600 s bash cap
+DEEP_TIMEOUT = 540  # deep-research models and high effort take minutes; stay under the workflow's 600 s bash cap
 MAX_QUERY_CHARS = 2000
 INSTRUCTIONS = ("Answer the question with concise findings. Cite a source and its date for every claim. "
                 "Do not speculate: say plainly when sources do not settle the question.")
@@ -81,11 +81,13 @@ def research(query: str, model: str, effort: str | None, config: dict, state: di
     body = {"model": model,
             "messages": [{"role": "system", "content": INSTRUCTIONS},
                          {"role": "user", "content": redact(query)[:MAX_QUERY_CHARS]}]}  # redact first: a cut token would slip past
+    slow = "deep-research" in model
     if effort and _takes_effort(model):
         body["reasoning"] = {"effort": effort}
+        slow = slow or effort in ("high", "xhigh", "max")
     if not model.startswith("perplexity/"):  # only Perplexity models search on their own
         body["plugins"] = [{"id": "web"}]
-    answer = chat(body, config, state, DEEP_TIMEOUT if "deep-research" in model else TIMEOUT)
+    answer = chat(body, config, state, DEEP_TIMEOUT if slow else TIMEOUT)
     message = answer["choices"][0]["message"]
     report = (message.get("content") or "").strip()
     if not report:

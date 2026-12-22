@@ -213,7 +213,7 @@ def credits_line(config: dict) -> str | None:
 
 
 def model_list_lines(config: dict) -> list[str]:
-    """Status warnings: routed models the cached list lacks (the router skips them) and an old list."""
+    """Status warnings: routed models the cached list lacks (the router skips them on OpenRouter) and an old list."""
     import model_map
     from usage_sources import openrouter_models
     available = openrouter_models()
@@ -226,10 +226,10 @@ def model_list_lines(config: dict) -> list[str]:
             if (role, route) in model_map.UNUSED:
                 continue
             for model in sorted(model_map._named_models(entry)):  # type rows included
-                slug = config["models"][model]["engines"].get("openrouter")
+                slug = config["models"].get(model, {}).get("engines", {}).get("openrouter")
                 if slug and slug not in available:
                     skipped.setdefault(f"{model} ({slug})", []).append(f"{role}.{route}")
-    lines = [f"OpenRouter model list lacks {name}: skipped in {', '.join(rows)}" for name, rows in skipped.items()]
+    lines = [f"OpenRouter model list lacks {name}: not used through OpenRouter in {', '.join(rows)}" for name, rows in skipped.items()]
     if skipped or days >= MODELS_STALE_DAYS:
         lines.append(f"OpenRouter model list is {days} day(s) old: run openrouter_budget.py refresh"
                      + ("; a model still missing after that was renamed or removed" if skipped else ""))

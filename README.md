@@ -566,7 +566,7 @@ is seen at the next `verify` or `refresh`. Credits left
 below `openrouter.budget.per_run_usd` make OpenRouter `limited` ("out of credits ($X left)");
 below `thresholds.openrouter_low_credits_usd` (default 5) it is `near_limit`, so the offer says so.
 `engine_state.py status` prints `credits $76.62 left of $100.00 (checked HH:MM)`. It also warns when the
-cached model list lacks a routed model, which the router then skips, or is a week old or more. A rejected
+cached model list lacks a routed model, which the router then does not use through OpenRouter, or is a week old or more. A rejected
 key is reported as `management key rejected (expired or revoked)` and never blocks a run; a rate
 limit or network error keeps the last cached balance. The key is never printed, logged or cached,
 and a file readable by other users gets a warning. Without the file nothing changes and no

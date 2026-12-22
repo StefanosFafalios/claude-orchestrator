@@ -133,10 +133,27 @@ def test_status_names_routed_models_the_cached_list_lacks(project, monkeypatch, 
     assert "10 day(s) old" in status()
     ob.models_file().write_text(json.dumps({"models": sorted(slugs - {"~typesafe/jev-latest"})}))
     err = status()
-    assert "lacks jev (~typesafe/jev-latest): skipped in decider.standard" in err and err.count("lacks") == 1
+    assert "lacks jev (~typesafe/jev-latest): not used through OpenRouter in decider.standard" in err and err.count("lacks") == 1
     assert "0 day(s) old" in err and "renamed or removed" in err
     monkeypatch.delenv("OPENROUTER_API_KEY")
     assert "model list" not in status()  # OpenRouter is off: its list does not matter
+
+
+def test_model_list_warning_covers_type_rows_and_odd_configs(project, monkeypatch, write_config, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-secret")
+    monkeypatch.setenv("ORCHESTRATOR_DEFAULT_CONFIG", str(TEMPLATE))
+    config = json.loads(TEMPLATE.read_text())
+    models = {"typed": {"score": 50, "engines": {"openrouter": "v/typed"}}, "bare": {"score": 50}}
+    scout = config["routing"]["scout"]["standard"]
+    row = {**scout, "models": [*scout["models"], "bare"], "types": {"frontend": {"models": ["typed"], "effort": "low"}}}
+    write_config({"engines": {"openrouter": True}, "models": models,
+                  "routing": {"scout": {"standard": row}, "decider": {"complex": {"models": ["gone"], "effort": "low"}}}})
+    ob.models_file().write_text(json.dumps({"models": []}))
+    assert engine_state_main(["status"]) == 0  # no engines key, unknown model in an unused row: valid configs
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["openrouter"]
+    assert "lacks typed (v/typed): not used through OpenRouter in scout.standard\n" in captured.err
+    assert "bare" not in captured.err and "gone" not in captured.err
 
 
 def test_refresh_and_verify_use_the_api(project, monkeypatch, fake_openrouter, capsys):

@@ -3,7 +3,8 @@
 ## 0.27.6 - 2026-12-22
 
 ### Added
-- `engine_state.py status` warns when the cached OpenRouter model list lacks a routed model (the router skips it),
+- `engine_state.py status` warns when the cached OpenRouter model list lacks a routed model (the router then does
+  not use it through OpenRouter),
   names the rows it affects, and says when the list is a week old or more.
 
 ### Fixed
