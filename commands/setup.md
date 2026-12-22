@@ -31,26 +31,41 @@ never mention them again in this run.
 
 3. **Usage tracking**: run
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/usage_sources.py"` and show what it observed.
-   - `claude: null` means the status line does not save its input yet. Read
-     `~/.claude/settings.json` and show the user the proposed `statusLine.command`:
+   - `claude: null` with a `statusLine.command` in `~/.claude/settings.json` that already writes
+     `statusline-input.json` means Claude Code has not reported quota yet: say so and do not add the save step again.
+     Otherwise the status line does not save its input yet: offer the save step. Ask about the segments below before
+     editing, so there is one proposal and one edit. With no segment, the proposed `statusLine.command` is:
      `input=$(cat); printf '%s' "$input" > ~/.claude/statusline-input.json.tmp && mv ~/.claude/statusline-input.json.tmp ~/.claude/statusline-input.json; printf '%s' "$input" | <existing command>`
      where `<existing command>` is the current command unchanged (if there is none, end
      after the `mv`, which leaves the status line blank). Show the before and after, and
      edit the file only on yes. Do not touch any other setting.
    - `codex: null` with a Codex option chosen in step 2 just means no Codex session has run yet. Skip this line
      for a Claude-only setup.
-   - Only when a Codex option was chosen in step 2 (not Claude and OpenRouter alone): offer to append live Codex activity to the status line, whether or
-     not usage tracking is already active. Derive the stable plugin cache directory by removing
-     the version component from `${CLAUDE_PLUGIN_ROOT}`; status line commands run
-     outside plugin context. Shell-quote that directory without single quotes in paths,
-     and JSON-escape the entire command when writing `settings.json`. Capture
-     the existing command's output so its
-     trailing newline does not put the Codex segment on another line, for example:
-     `input=$(cat); output=$(printf '%s' "$input" | <existing command>); printf '%s' "$output"; plugin=$({ ls -d "<absolute plugin cache directory>"/*/ | sort -V | tail -1; } 2>/dev/null || true); if [ -n "$plugin" ] && [ -n "$(find "$HOME/.codex/sessions" -name "rollout-*.jsonl" -newermt "-15 seconds" -print -quit 2>/dev/null)" ]; then printf '%s' "$input" | python3 "${plugin}scripts/codex_status.py" 2>/dev/null || true; fi`
-     Preserve the input-saving commands above if present; if there is no existing
-     command, omit the output capture and print. Show the complete before and after,
-     and edit only on yes. The lookup selects the highest installed version each time;
-     if none is installed, it adds nothing.
+   - Status line segments: offer these in every engine setup, whether or not usage tracking is already active.
+     They cost no tokens. A segment whose script name is already in the command is installed: do not ask about it
+     again, and keep it in the rebuilt command, once. Keep an installed Codex segment even when this project does not
+     use Codex, because the status line is shared by all projects.
+     - **Context usage** (`context_status.py`): always visible, for example `Opus 5.6 | context 14% used`. Do not
+       offer it when the user's own status line already shows context usage: run the user's own part with
+       `~/.claude/statusline-input.json` as its input and look for context usage in the output, or check whether its
+       script reads `context_window`.
+     - **Codex activity** (`codex_status.py`): only when a Codex option was chosen in step 2 (not Claude and
+       OpenRouter alone).
+
+     When a segment is added, or an installed one is not in this layout yet, propose the whole command rebuilt in it:
+     `input=$(cat); printf '%s' "$input" > ~/.claude/statusline-input.json.tmp && mv ~/.claude/statusline-input.json.tmp ~/.claude/statusline-input.json; output=$(printf '%s' "$input" | <existing command>); plugin=$({ ls -d "<absolute plugin cache directory>"/*/ | sort -V | tail -1; } 2>/dev/null || true); context=$([ -z "$plugin" ] || printf '%s' "$input" | python3 "${plugin}scripts/context_status.py" 2>/dev/null); output="$output${context:+${output:+ | }$context}"; codex=$([ -n "$plugin" ] && [ -n "$(find "$HOME/.codex/sessions" -name "rollout-*.jsonl" -newermt "-15 seconds" -print -quit 2>/dev/null)" ] && printf '%s' "$input" | python3 "${plugin}scripts/codex_status.py" 2>/dev/null); output="$output${codex:+${output:+ |}$codex}"; printf '%s' "$output"`
+     - `<existing command>` is only the user's own part, unchanged: never the save step or segments an earlier setup
+       added, which this layout replaces. With none, write `output=''` instead of that assignment.
+       If it ends in a `#` comment, put a newline before the closing `)`, or the comment hides it.
+     - Leave out the `context=` or `codex=` assignment, and the `output=` after it, for a segment that is neither
+       installed nor accepted now. Leave out the save step only if the user declined it.
+     - The plugin cache directory is `${CLAUDE_PLUGIN_ROOT}` without its version component; status line commands run
+       outside plugin context. The lookup selects the highest installed version each time, so a plugin update needs
+       no change; if none is installed, the segments print nothing.
+     - Shell-quote that directory without single quotes in paths, and JSON-escape the entire command when writing
+       `settings.json`.
+
+     Show the complete before and after, and edit only on yes.
 
 4. **Project config**: if `.claude/orchestrator.config.json` is missing, ask
    "Create .claude/orchestrator.config.json with default orchestration settings?" On yes,

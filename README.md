@@ -70,8 +70,9 @@ Setup asks before every change, in this order:
    offered. If `OPENROUTER_API_KEY` is set and the Codex CLI is missing, setup says first that non-Anthropic
    OpenRouter models need it. Claude only writes `"engines": {"codex": false, "openrouter": false}`. That option
    writes `"codex": false` and turns OpenRouter on in step 6. Setup then does not mention Codex again.
-3. **Usage tracking**: saves the Claude status line input, so routing sees your Claude quota. Codex
-   tracking and its status line segment are offered only when Codex was chosen.
+3. **Usage tracking**: saves the Claude status line input, so routing sees your Claude quota. It also
+   offers a status line segment with the model and context usage (see [Usage tracking](#usage-tracking)).
+   Codex tracking and its status line segment are offered only when Codex was chosen.
 4. **Project config**: creates `.claude/orchestrator.config.json` and proposes the test, lint and
    typecheck commands it finds in the project.
 5. **Instruction files**: moves the instructions into one shared file (`docs/AI_CONTEXT.md`) and
@@ -98,6 +99,7 @@ Codex: installed, not logged in. Which engines should orchestration use?
 Usage tracking: Claude status line not saved yet. Add the save step in front of
   your status line command? (shows the before and after first)
 > yes
+Show context usage in the status line, e.g. "Opus 5.6 | context 14% used"? > yes
 Create .claude/orchestrator.config.json with default settings? > yes
 Detected test "pytest -q", lint "ruff check ." (pyproject.toml). Write these? > yes
 Instruction files: AGENTS.md and CLAUDE.md point to docs/AI_CONTEXT.md. Apply? > yes
@@ -311,6 +313,11 @@ counts as unused, so a `limited` engine recovers on its own. A newer manual
 `engine_state.py set` or `mark-limit` wins over an older observation. For Claude,
 `/cost-aware-orchestrator:setup` adds one save step in front of your existing status line
 command. Turn syncing off with `"usage_sync": false`.
+
+Setup can also add a context segment to the status line, such as `Opus 5.6 | context 14% used`. It is always
+visible, prints Claude Code's own `context_window.used_percentage`, and costs no tokens: nothing reaches the
+conversation. It stays blank until Claude Code reports usage, and setup skips it when your status line already
+shows context usage. Projects set up earlier get it by running setup again.
 
 ## Per-project setup
 
