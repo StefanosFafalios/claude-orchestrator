@@ -21,6 +21,19 @@ def test_default_state_when_missing(project, capsys):
     assert not state_path().exists(), "status must not write state"
 
 
+def test_status_names_routing_rows_with_their_own_models(project, write_config, capsys):
+    notice = "routing rows with their own model list (they do not follow the defaults): research.supercritical"
+    assert main(["status"]) == 0
+    assert "their own model list" not in capsys.readouterr().err
+    write_config({"routing": {"research": {"supercritical": {"models": ["haiku"]}}}})
+    assert main(["status"]) == 0
+    out, err = capsys.readouterr()
+    assert notice in err.splitlines()
+    json.loads(out)
+    assert main(["sync"]) == 0
+    assert "their own model list" not in capsys.readouterr().err
+
+
 def test_atomic_write_replaces_file_and_leaves_no_temp(project):
     save_state(load_state())
     files = os.listdir(project / ".claude")

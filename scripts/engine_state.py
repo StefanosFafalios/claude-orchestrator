@@ -127,6 +127,7 @@ def load_config(root: Path | None = None) -> dict:
 
     # Tests point this at a frozen capability map so a re-seeded template does not break them.
     config = _read_json(Path(os.environ.get("ORCHESTRATOR_DEFAULT_CONFIG") or DEFAULT_CONFIG_PATH))
+    default_routing = config.get("routing")
     path = config_path(root)
     project_raw: dict = {}
     if path.is_file():
@@ -134,6 +135,7 @@ def load_config(root: Path | None = None) -> dict:
         config = deep_merge(config, project_raw)
         model_map.drop_inherited_efforts(config.get("routing"), project_raw.get("routing"))
     config["legacy_keys"] = model_map.legacy_keys(project_raw)
+    config["pinned_rows"] = model_map.pinned_rows(default_routing, project_raw.get("routing"))
     config.pop("defaults", None)  # legacy keys are reported above and ignored
     config.get("codex", {}).pop("tiers", None)
     config.get("codex", {}).pop("default_model", None)
@@ -503,6 +505,9 @@ def main(argv: list[str] | None = None) -> int:
         from openrouter_budget import credits_line, model_list_lines  # lazy: only status and sync touch the OpenRouter cache
         if line := credits_line(config):
             print(line, file=sys.stderr)
+        if args.command == "status" and config["pinned_rows"]:
+            print("routing rows with their own model list (they do not follow the defaults): "
+                  + ", ".join(config["pinned_rows"]), file=sys.stderr)
         if engine_enabled(config, "openrouter"):
             for line in model_list_lines(config):
                 print(line, file=sys.stderr)
