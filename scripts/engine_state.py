@@ -132,6 +132,7 @@ def load_config(root: Path | None = None) -> dict:
     if path.is_file():
         project_raw = _read_json(path)
         config = deep_merge(config, project_raw)
+        model_map.drop_inherited_efforts(config.get("routing"), project_raw.get("routing"))
     config["legacy_keys"] = model_map.legacy_keys(project_raw)
     config.pop("defaults", None)  # legacy keys are reported above and ignored
     config.get("codex", {}).pop("tiers", None)

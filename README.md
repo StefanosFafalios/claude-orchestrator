@@ -475,6 +475,7 @@ Each routing row lists models in preference order (always a list, even for one m
 each engine uses the first one it can serve (for Codex, from its local model cache; for
 OpenRouter, from the cached `/models` list). A row may add `"model_effort": {"<model>": "<effort>"}`
 to give a listed model its own effort instead of the row's.
+A project row that sets its own `models` keeps only the default `model_effort` entries for models in that list.
 Optional type sub-rows route clear `frontend`, `debug`, `refactor`, `tests` or `docs` work; unknown types use the tier row.
 For example, `routing.implementation.complex.types.frontend` can be:
 
