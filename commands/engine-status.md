@@ -18,7 +18,11 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/route_engine.py" --role review --task-rou
 With `engines.openrouter` true, show the spend from verify against the daily/weekly/monthly caps (and any
 `matches: false` mismatch), and any `credits_error` it reports. When `openrouter.management_key_file` is set, the
 status command prints the `credits $X left of $Y (checked HH:MM)` line; show it. Show any
-`OpenRouter model list` warning it prints: the router does not use the models it names through OpenRouter. List pending pauses with
+`OpenRouter model list` warning it prints: the router does not use the models it names through OpenRouter. Show any
+`routing rows with their own model list` line it prints (information, not an error): the project's config sets
+those rows' `models`, so plugin updates to the default models do not reach them; to follow the defaults again, remove
+`models` (and any `model_effort` that names models outside the default list) from that row in
+`.claude/orchestrator.config.json`. List pending pauses with
 `ls .claude/orchestrator/openrouter-runs/*/paused.json`; for each, read it and show the
 window, spend vs cap and task, with the `openrouter_run.py --resume <run-id>` / `--stop <run-id>`
 choice.

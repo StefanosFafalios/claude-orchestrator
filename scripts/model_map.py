@@ -34,6 +34,18 @@ def legacy_keys(project_config: dict) -> list[str]:
     return found
 
 
+def pinned_rows(defaults, override, path: str = "") -> list[str]:
+    """Dotted paths of routing rows whose own ``models`` differ from the default row's."""
+    if not isinstance(defaults, dict) or not isinstance(override, dict):
+        return []  # no default counterpart, or a malformed value that validate() reports
+    found = []
+    if "models" in override and "models" in defaults and override["models"] != defaults["models"]:
+        found.append(path)  # order counts: it is the preference order
+    for key, value in override.items():
+        found += pinned_rows(defaults.get(key), value, f"{path}.{key}" if path else key)
+    return found
+
+
 def _check_row(entry: dict, where: str, models: dict, ask_ok: bool) -> None:
     names = entry.get("models")
     if not isinstance(names, list) or not names or not isinstance(entry.get("effort"), str):

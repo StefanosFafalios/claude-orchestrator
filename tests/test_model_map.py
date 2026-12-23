@@ -4,7 +4,7 @@ import pytest
 from conftest import TEMPLATE
 
 from engine_state import ConfigError, load_config, main
-from model_map import UNUSED, canonical, engine_name, row, validate
+from model_map import UNUSED, canonical, engine_name, pinned_rows, row, validate
 from test_route_engine import write_models
 
 
@@ -106,6 +106,25 @@ def test_legacy_project_keys_are_reported_not_fatal(write_config):
     assert config["legacy_keys"] == ["defaults", "codex.tiers"]
     assert config["codex"]["max_files_per_fallback"] == 3
     assert "defaults" not in config and "tiers" not in config["codex"]
+
+
+def test_pinned_rows_lists_rows_whose_models_differ_from_the_default():
+    defaults = {"review": {"standard": {"models": ["a", "b"], "effort": "low"},
+                           "complex": {"models": ["a"], "effort": "low",
+                                       "types": {"frontend": {"models": ["a"], "effort": "low"}}}},
+                "scout": {"standard": {"models": ["a"], "effort": "low"}}}
+    override = {"review": {"standard": {"models": ["b", "a"]},  # order is the preference order
+                           "complex": {"models": ["a"], "types": {"frontend": {"models": ["b"]}, "docs": {"models": ["b"]}}}},
+                "scout": {"standard": {"effort": "high"}, "critical": {"models": ["b"]}},
+                "docs": "broken"}
+    assert pinned_rows(defaults, override) == ["review.standard", "review.complex.types.frontend"]
+    assert pinned_rows(defaults, None) == []
+
+
+def test_load_config_reports_pinned_rows(write_config):
+    assert load_config()["pinned_rows"] == []
+    write_config({"routing": {"research": {"supercritical": {"models": ["haiku"]}}}})
+    assert load_config()["pinned_rows"] == ["research.supercritical"]
 
 
 def test_decider_row_is_optional_and_single():
