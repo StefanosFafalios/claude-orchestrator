@@ -4,7 +4,7 @@ import pytest
 from conftest import TEMPLATE
 
 from engine_state import ConfigError, load_config, main
-from model_map import UNUSED, canonical, engine_name, row, validate
+from model_map import UNUSED, canonical, engine_name, pinned_rows, row, validate
 from test_route_engine import write_models
 
 
@@ -106,6 +106,38 @@ def test_legacy_project_keys_are_reported_not_fatal(write_config):
     assert config["legacy_keys"] == ["defaults", "codex.tiers"]
     assert config["codex"]["max_files_per_fallback"] == 3
     assert "defaults" not in config and "tiers" not in config["codex"]
+
+
+def test_pinned_rows_lists_rows_whose_models_differ_from_the_default():
+    defaults = {"review": {"standard": {"models": ["a", "b"], "effort": "low"},
+                           "complex": {"models": ["a"], "effort": "low",
+                                       "types": {"frontend": {"models": ["a"], "effort": "low"}}}},
+                "scout": {"standard": {"models": ["a"], "effort": "low"}}}
+    override = {"review": {"standard": {"models": ["b", "a"]},  # order is the preference order
+                           # A sub-row the default lacks is compared with the tier row it takes over from.
+                           "complex": {"models": ["a"], "types": {"frontend": {"models": ["b"]}, "docs": {"models": ["b"]},
+                                                                  "tests": {"models": ["a"]}, "debug": "broken"}}},
+                "scout": {"standard": {"effort": "high"}, "critical": {"models": ["b"]}},
+                "docs": "broken"}
+    assert pinned_rows(defaults, override) == ["review.standard", "review.complex.types.frontend",
+                                                  "review.complex.types.docs"]
+    assert pinned_rows(defaults, {"review": {"complex": {"types": "broken"}}}) == []
+    assert pinned_rows(defaults, None) == []
+
+
+def test_load_config_reports_pinned_rows(write_config):
+    assert load_config()["pinned_rows"] == []
+    write_config({"routing": {"research": {"supercritical": {"models": ["haiku"]}}}})
+    assert load_config()["pinned_rows"] == ["research.supercritical"]
+
+
+def test_load_config_reports_type_rows_the_template_lacks(write_config, monkeypatch):
+    monkeypatch.delenv("ORCHESTRATOR_DEFAULT_CONFIG")  # the shipped template has no types rows
+    tier = json.loads(TEMPLATE.read_text())["routing"]["implementation"]["standard"]
+    write_config({"routing": {"implementation": {
+        "complex": {"types": {"frontend": {"models": ["opus"], "effort": "high"}}},
+        "standard": {"types": {"frontend": {"models": tier["models"], "effort": "high"}}}}}})
+    assert load_config()["pinned_rows"] == ["implementation.complex.types.frontend"]
 
 
 def test_decider_row_is_optional_and_single():
