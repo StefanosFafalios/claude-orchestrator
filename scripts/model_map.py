@@ -39,7 +39,7 @@ def _check_row(entry: dict, where: str, models: dict, ask_ok: bool) -> None:
     if not isinstance(names, list) or not names or not isinstance(entry.get("effort"), str):
         raise ConfigError(f"{where} needs a non-empty 'models' list and an 'effort'")
     for name in names:
-        if name not in models:
+        if not isinstance(name, str) or name not in models:
             raise ConfigError(f"{where} names unknown model '{name}'")
     if entry["effort"] != "ask" and entry["effort"] not in EFFORTS:
         raise ConfigError(f"{where} 'effort' must be 'ask' or one of {', '.join(EFFORTS)}")

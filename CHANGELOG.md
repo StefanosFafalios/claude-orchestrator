@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.2 - 2026-12-23
+
+### Fixed
+- A list or object inside a routing row's `models` is now reported as an invalid config instead of crashing with
+  `TypeError`.
+
 ## 0.30.1 - 2026-12-23
 
 ### Fixed

@@ -52,6 +52,17 @@ def test_unknown_model_in_routing_is_config_error(write_config):
         load_config()
 
 
+@pytest.mark.parametrize("route", [
+    {"models": [["haiku"]]},
+    {"models": [{"name": "haiku"}]},
+    {"types": {"frontend": {"models": [["haiku"]], "effort": "low"}}},
+])
+def test_non_string_model_entry_is_config_error(write_config, route):
+    write_config({"routing": {"scout": {"standard": route}}})
+    with pytest.raises(ConfigError, match="unknown model"):
+        load_config()
+
+
 def test_shipped_template_validates_without_unused_rows():
     template = json.loads(TEMPLATE.read_text())
     assert template["map_meta"]["log"] == ".claude/skills/review-models/decision-log.md"
