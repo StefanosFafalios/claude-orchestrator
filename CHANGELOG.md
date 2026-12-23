@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.31.0 - 2026-12-23
+
+### Added
+- `engine_state.py status` names the routing rows whose own `models` differ from the plugin defaults and so do not
+  follow them after plugin updates.
+
+## 0.30.2 - 2026-12-23
+
+### Fixed
+- A list or object inside a routing row's `models` is now reported as an invalid config instead of crashing with
+  `TypeError`.
+
 ## 0.30.1 - 2026-12-23
 
 ### Fixed
