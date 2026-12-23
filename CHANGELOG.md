@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.1 - 2026-12-23
+
+### Fixed
+- A project routing row that sets its own `models` no longer inherits a default `model_effort` entry for a model
+  outside its list, which made the whole config invalid.
+
 ## 0.30.0 - 2026-12-22
 
 ### Added

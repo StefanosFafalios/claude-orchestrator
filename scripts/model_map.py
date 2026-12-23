@@ -55,6 +55,18 @@ def _check_row(entry: dict, where: str, models: dict, ask_ok: bool) -> None:
             raise ConfigError(f"{where} 'model_effort' for '{name}' must be one of {', '.join(EFFORTS)}")
 
 
+def drop_inherited_efforts(merged, override) -> None:
+    """Drop template ``model_effort`` entries from rows where the project replaced ``models``."""
+    if not isinstance(merged, dict) or not isinstance(override, dict):
+        return  # validate() reports malformed values
+    names, efforts = override.get("models"), merged.get("model_effort")
+    if isinstance(names, list) and isinstance(efforts, dict):
+        own = override.get("model_effort", {})  # the project's own mistakes must still be rejected
+        merged["model_effort"] = {k: v for k, v in efforts.items() if k in names or k in own}
+    for key, value in override.items():
+        drop_inherited_efforts(merged.get(key), value)
+
+
 def _named_models(node) -> set:
     """Every model id listed under a ``models`` key anywhere below ``node``."""
     found = set()
