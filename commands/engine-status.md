@@ -22,7 +22,8 @@ status command prints the `credits $X left of $Y (checked HH:MM)` line; show it.
 `routing rows with their own model list` line it prints (information, not an error): the project's config sets
 those rows' `models`, so plugin updates to the default models do not reach them; to follow the defaults again, remove
 `models` (and any `model_effort` that names models outside the default list) from that row in
-`.claude/orchestrator.config.json`. List pending pauses with
+`.claude/orchestrator.config.json`, or for a `types.<type>` sub-row delete the whole `types.<type>` entry (without
+`models` it is invalid when the default has no such sub-row). List pending pauses with
 `ls .claude/orchestrator/openrouter-runs/*/paused.json`; for each, read it and show the
 window, spend vs cap and task, with the `openrouter_run.py --resume <run-id>` / `--stop <run-id>`
 choice.

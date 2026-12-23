@@ -42,7 +42,11 @@ def pinned_rows(defaults, override, path: str = "") -> list[str]:
     if "models" in override and "models" in defaults and override["models"] != defaults["models"]:
         found.append(path)  # order counts: it is the preference order
     for key, value in override.items():
-        found += pinned_rows(defaults.get(key), value, f"{path}.{key}" if path else key)
+        inherited = defaults.get(key)
+        if key == "types" and isinstance(value, dict):
+            # A sub-row the default lacks takes over work from the tier row (see row()).
+            inherited = {**dict.fromkeys(value, defaults), **(inherited or {})}
+        found += pinned_rows(inherited, value, f"{path}.{key}" if path else key)
     return found
 
 
