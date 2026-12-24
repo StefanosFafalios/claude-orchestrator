@@ -40,8 +40,8 @@ Workflow:
    routes, runs Codex or OpenRouter, falls back once per engine on exit 42/44 with a handoff,
    keeps full logs in `log_dir` and prints one short JSON object. Act on `status`:
    - `done`: use `answer`, `files_changed`, `tests` or `findings`; `requires_human_review` flags a human.
-   - `agent`: Claude was routed: launch `agent` with its `model`, `effort` and `prompt`. If that
-     agent reports a usage limit, call `step` again with `--limited-engine claude --completed @<f>
+   - `agent`: Claude was routed: launch `agent` with its `model`, `effort` and `prompt`; always pass
+     the returned `effort`. If that agent reports a usage limit, call `step` again with `--limited-engine claude --completed @<f>
      --remaining @<f>`.
    - `ask`: subscriptions come first; OpenRouter bills per token and is never used without the
      user's yes. Ask with AskUserQuestion: OpenRouter `<model>` (pay per use), the returned
@@ -63,9 +63,9 @@ Workflow:
    be generic, with no code, paths or project names (OpenRouter receives only the query).
 7. Use the `implementer` agent for standard implementation.
 8. Use the `architect` agent for critical work, and for complex work if the design or root cause is unclear.
-   `supercritical` work (frontier reasoning) goes to the top model, which only reasons, maps
-   the task into sub-tasks (each at most `critical`) and reviews; it never implements. Its
-   effort is `medium` unless the user names one; record that override with
+   `supercritical` work (frontier reasoning; picked by the session, a confident decider or step 11)
+   goes to Opus, which only reasons, maps the task into sub-tasks (each at most `critical`)
+   and reviews; it never implements. Its effort is the row's unless the user names one; record that override with
    `engine_state.py set-effort --task-id <id> --effort <e>`.
    Split plans: save the architect's reply to a file and run `orchestrate.py plan --task-id <id>
    --task-route <route> --plan @<reply> --objective @<brief>`. `no_split`: one implementer as usual.
@@ -95,6 +95,17 @@ Workflow:
    `orchestrate.py tests --task-id <task-id>`; on failure give the same engine one fix pass with
    only the failing output (via a handoff). If it still fails, hand it once to another engine
    (`--exclude-engine`, or one Claude tier up), then stop and ask.
+   A critical task still red after this ladder is handed off and rerun once as `supercritical`, without
+   asking; if that also fails, stop and ask. Every other tier, and any sub-task of a split plan, still
+   stops and asks. `/smart-task` stops and reports; the session applies this rule and runs the rerun
+   inline, not through `/smart-task` (its handoff path skips the plan):
+    - Order: `architecture` step at `supercritical` with the failure output in the brief, then
+      implementation, tests, review.
+    - The review passes every model that wrote code in the failed run as `--implementation-model` (from a
+      workflow result: `writers`). If Opus was one of them (usual after a tier-up), no Claude model can
+      review; Astra, or Fable after a yes, may, but a human also checks.
+    - At `supercritical` the ladder has no tier-up to Opus: one fix pass, another engine if one serves
+      the row, then stop and ask.
 12. Review with `orchestrate.py step --role review` and, in parallel, `--role style_review` (given the
    lint output if configured). The reviewer is chosen by capability, not engine: the cheapest
    model in the route's row at least as capable as every implementer, never one of them.

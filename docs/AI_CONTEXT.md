@@ -14,7 +14,7 @@ cheapest sufficient model/effort across three engines (Claude, Codex and the opt
 OpenRouter), falls back between them on usage limits through resumable handoffs, and
 picks reviewers by capability: the cheapest model in the tier's review row that is at
 least as capable as the implementer (within 4 points when the row has none stronger) and
-never the exact same model. Top models (Fable, GPT-6.3-astra) appear only in supercritical rows;
+never the exact same model. Top models (Fable, GPT-6.3-astra) appear only in supercritical rows, as fallbacks behind Opus;
 Fable runs only on OpenRouter (the Claude subscription silently swaps it for another model, so
 the dispatch guard denies Agent calls naming a model with no `claude` engine name). It must work in any project: no repository-specific paths, commands,
 model names or credentials are hard-coded. Per-project settings live in the consuming

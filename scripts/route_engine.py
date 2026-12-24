@@ -255,8 +255,8 @@ def _route(role: str, task_route: str, config: dict, state: dict, task_key: str 
         impl_ids = {m for m in (_implementer(config, w) for w in writers if w) if m}
         others = [m for m in models if m not in impl_ids]
         bar = max((model_map.score(config, m) for m in impl_ids), default=None)
-        # Stronger first, then a near-equal (top models are kept for supercritical work, so Opus
-        # below it gets one), then a weaker, different model flagged for a human: beats no review.
+        # Stronger first, then a near-equal (the strongest writer has nothing above it), then a
+        # weaker, different model flagged for a human: beats no review.
         tiers = [others] if bar is None else [
             [m for m in others if model_map.score(config, m) >= bar],
             [m for m in others if bar - SIMILAR_POINTS <= model_map.score(config, m) < bar], others]

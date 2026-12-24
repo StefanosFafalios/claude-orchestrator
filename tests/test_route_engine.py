@@ -126,15 +126,13 @@ def test_trivial_tasks_get_no_review_or_scout(config):
 def test_shipped_review_rows_cover_every_implementer(write_config, monkeypatch, only, task_route):
     """Cheapest-first review rows hold a stronger or near-equal, different reviewer on a single engine.
 
-    Fable and Astra are reserved for supercritical work, so the strongest model below it (Opus,
-    or GPT-6.2-sol on Codex) is reviewed by a near-equal one; where the engine alone has none
-    (Codex, or Claude at supercritical without OpenRouter), a human checks.
+    Sonnet writes and Opus reviews on Claude. Fable and Astra are reserved for supercritical
+    work, so Codex alone has no reviewer for GPT-6.2-sol below it: a human checks.
     """
     from route_engine import SIMILAR_POINTS
     # Accepted gaps (owner rule: top models only in supercritical rows): no same-engine reviewer
     # within reach, so a human checks. Any other gap is a template regression.
-    gaps = {("codex", "gpt-6.2-sol", "standard"), ("codex", "gpt-6.2-sol", "complex"),
-            ("claude", "opus", "supercritical")}
+    gaps = {("codex", "gpt-6.2-sol", "standard"), ("codex", "gpt-6.2-sol", "complex")}
     monkeypatch.setenv("ORCHESTRATOR_DEFAULT_CONFIG", str(TEMPLATE))
     write_config({"engines": {"claude": only == "claude", "codex": only == "codex"}})
     config = load_config()
@@ -151,7 +149,7 @@ def test_shipped_review_rows_cover_every_implementer(write_config, monkeypatch, 
 
 
 def test_shipped_top_models_stay_below_supercritical_review():
-    """Owner rule: Opus work below supercritical gets a near-equal reviewer, never Fable or Astra."""
+    """Owner rule: no row below supercritical names Fable or Astra."""
     routing = json.loads(TEMPLATE.read_text())["routing"]
     for role, rows in routing.items():
         for task_route, entry in rows.items():
@@ -162,7 +160,7 @@ def test_shipped_top_models_stay_below_supercritical_review():
 def test_codex_model_missing_from_account_falls_to_subscription(write_config, monkeypatch, usage_files):
     monkeypatch.setenv("ORCHESTRATOR_DEFAULT_CONFIG", str(TEMPLATE))
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
-    write_models(usage_files, "gpt-6-luna")  # the Codex account lacks gpt-6.1-terra
+    write_models(usage_files, "gpt-6-luna")  # the Codex account lacks gpt-6.2-sol
     write_config({"engines": {"openrouter": True}, "balance": {"mode": "off"}})
     s = state()
     result = route("implementation", "standard", load_config(), s)
@@ -186,10 +184,9 @@ def test_shipped_top_models_only_in_supercritical_rows():
     routing = json.loads(TEMPLATE.read_text())["routing"]
     for role, rows in routing.items():
         for task_route, entry in rows.items():
-            if (role, task_route) == ("review", "supercritical"):
-                assert entry["models"] == ["fable", "gpt-6.3-astra"]
-            elif (role, task_route) == ("architecture", "supercritical"):  # Opus plans when Fable can't run
-                assert entry["models"] == ["fable", "gpt-6.3-astra", "opus"]
+            if role in ("review", "architecture") and task_route == "supercritical":
+                assert entry["models"] == ["opus", "fable", "gpt-6.3-astra"]
+                assert entry["model_effort"] == {"opus": "xhigh"}
             else:
                 assert "fable" not in entry["models"], (role, task_route)
 
@@ -328,26 +325,77 @@ def shipped_config(write_config, monkeypatch, openrouter):
 def test_shipped_critical_implementation_stays_on_near_limit_claude(write_config, monkeypatch):
     result = route("implementation", "critical", shipped_config(write_config, monkeypatch, True),
                    state(claude="near_limit", claude_pct=20))
-    assert (result["engine"], result["canonical_model"]) == ("claude", "opus")
+    assert (result["engine"], result["canonical_model"]) == ("claude", "sonnet")
     assert "openrouter_offer" not in result
 
 
-def test_shipped_critical_implementation_moves_to_opus_on_openrouter(write_config, monkeypatch):
-    """Same model, other engine: critical work keeps Opus while Claude cannot serve it (R30), after a yes."""
+def test_shipped_critical_implementation_moves_to_sonnet_on_openrouter(write_config, monkeypatch):
+    """Same model, other engine: critical work keeps Sonnet while Claude cannot serve it (R30), after a yes."""
     config = shipped_config(write_config, monkeypatch, True)
     s = state(claude="limited", claude_pct=0)
     offered = route("implementation", "critical", config, s, task_key="t1")
     assert offered["engine"] == "none"
-    assert offered["openrouter_offer"]["model"] == "anthropic/claude-opus-5.6"
+    assert offered["openrouter_offer"]["model"] == "anthropic/claude-sonnet-5.6"
     s["openrouter_approvals"] = {"t1": now_iso()}
     result = route("implementation", "critical", config, s, task_key="t1")
-    assert (result["engine"], result["model"], result["canonical_model"]) == ("openrouter", "anthropic/claude-opus-5.6", "opus")
+    assert (result["engine"], result["model"], result["canonical_model"]) == ("openrouter", "anthropic/claude-sonnet-5.6", "sonnet")
     assert result["requires_human_review"] is False
 
 
 def test_shipped_critical_implementation_stops_without_openrouter(write_config, monkeypatch):
     result = route("implementation", "critical", shipped_config(write_config, monkeypatch, False), state(claude="limited", claude_pct=0))
     assert (result["engine"], result["requires_human_review"]) == ("none", True)
+
+
+@pytest.mark.parametrize("task_route, effort", [("complex", "high"), ("critical", "high"), ("supercritical", "xhigh")])
+def test_shipped_opus_reviews_sonnet_without_a_human(write_config, monkeypatch, task_route, effort):
+    r = route("review", task_route, shipped_config(write_config, monkeypatch, False), state(), implementation_model="sonnet")
+    assert (r["engine"], r["canonical_model"], r["effort"]) == ("claude", "opus", effort)
+    assert r["requires_human_review"] is False
+
+
+@pytest.mark.parametrize("role", ["review", "architecture"])
+def test_shipped_supercritical_offers_opus_first_when_claude_is_limited(write_config, monkeypatch, role):
+    r = route(role, "supercritical", shipped_config(write_config, monkeypatch, True),
+              state(claude="limited", claude_pct=0, codex="unavailable"), implementation_model="sonnet")
+    assert (r["engine"], r["openrouter_offer"]["model"]) == ("none", "anthropic/claude-opus-5.6")
+    assert r["openrouter_offer"]["effort"] == "xhigh"
+
+
+def test_shipped_supercritical_review_offers_fable_only_without_opus(write_config, monkeypatch):
+    config = shipped_config(write_config, monkeypatch, True)
+    config["models"]["opus"]["engines"].pop("openrouter")
+    r = route("review", "supercritical", config, state(claude="limited", claude_pct=0, codex="unavailable"),
+              implementation_model="sonnet")
+    assert r["engine"] == "none"
+    assert r["openrouter_offer"]["model"] == "anthropic/claude-fable-5.2"
+
+
+def test_shipped_opus_writer_flags_a_human(write_config, monkeypatch):
+    r = route("review", "critical", shipped_config(write_config, monkeypatch, False), state(), implementation_model="opus")
+    assert r["canonical_model"] == "sonnet" and r["requires_human_review"] is True
+
+
+def test_shipped_supercritical_review_after_sonnet_and_opus_wrote(write_config, monkeypatch):
+    """A failed critical run that escalated to Opus leaves no Claude reviewer: a human reviews."""
+    r = route("review", "supercritical", shipped_config(write_config, monkeypatch, False), state(codex="unavailable"),
+              implementation_model=["sonnet", "opus"])
+    assert (r["engine"], r["requires_human_review"]) == ("none", True)
+
+
+@pytest.mark.parametrize("slugs, model", [(("gpt-6-luna",), "gpt-6-luna"), (("gpt-6-luna", "gpt-6.1-terra"), "gpt-6.1-terra")])
+def test_shipped_cheap_roles_prefer_terra_then_luna(write_config, monkeypatch, usage_files, slugs, model):
+    write_models(usage_files, *slugs)
+    config = shipped_config(write_config, monkeypatch, False)
+    r = route("scout", "standard", config, state(claude="limited", claude_pct=0))
+    assert (r["engine"], r["canonical_model"]) == ("codex", model)
+
+
+def test_shipped_terra_goes_before_luna_everywhere():
+    routing = json.loads(TEMPLATE.read_text())["routing"]
+    rows = [e["models"] for role in routing.values() for e in role.values() if "gpt-6-luna" in e["models"]]
+    assert len(rows) == 13  # trivial implementation; scout, style review and docs on four routes each
+    assert all(m.index("gpt-6.1-terra") == m.index("gpt-6-luna") - 1 for m in rows)
 
 
 def test_openrouter_enabled_without_key_is_ignored(config, monkeypatch):
