@@ -46,7 +46,8 @@ before and after the step, so a dirty tree before the step never counts.
 
 `orchestrate.py plan` stores an architect task list (`--plan`: validated, tiers capped at the overall tier and
 raised to the keyword floor, one brief per task under `runs/<task-id>/tasks/`) and walks it (`--next --done
-<tid> --model <m>`; `--model` without `--done` records a stopped task's writers); the caller runs each task
+<tid> --model <m>`; `--model` without `--done` records a stopped task's writers; `next` and `complete` both
+return `implementation_models`, every model recorded so far); the caller runs each task
 with `step --task-id <task-id>.<tid> --parent-task-id <task-id>` (plus that task's own parent:
 `--parent-task-id` repeats) and reviews once at the overall tier, or at `top_tier` when the floor raised a
 task above it. `smart-task.js` does this for its own plans and resumes an unfinished one on a rerun with the
@@ -118,7 +119,7 @@ reviews in one chat call through `research_run.chat`.
 ## Decider and research
 
 `scripts/decide_route.py` is the cheap tier decider: one direct OpenRouter call on the `routing.decider` row (`/chat/completions`, or `/decisions` for a model with `"api": "decisions"`),
-clamped to the keyword floor (a `supercritical` answer below `decider.min_confidence` becomes `critical`);
+clamped to the keyword floor (a `supercritical` answer below `decider.min_confidence` becomes `critical`; a confidence outside 0..1 counts as 0.0);
 exit 3 (never 42) hands classification back to the session model and marks
 nothing; a decisions-model answer that is unusable, or an HTTP 400 or 404 from its endpoint (`JevFailure`), also prints a line asking the owner to open a GitHub issue on the plugin's repository (`https://github.com/StefanosFafalios/claude-orchestrator/issues`). It also reports `confidence`, `alternative` and `ask` (confidence below `decider.min_confidence`,
 default 0.9): the session then asks the user.

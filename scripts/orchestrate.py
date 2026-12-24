@@ -620,9 +620,9 @@ def plan_next(args: argparse.Namespace) -> dict:
         plan["reviewed"] = True
         _save_plan(path, plan)
     done = [t["id"] for t in plan["tasks"] if t["status"] == "done"]
-    if task:
-        return {"status": "next", "task": task, "done": done, "route": plan["route"]}
     models = list(dict.fromkeys(m for t in plan["tasks"] for m in t["models"]))
+    if task:
+        return {"status": "next", "task": task, "done": done, "route": plan["route"], "implementation_models": models}
     # A task the keyword floor raised above the overall tier makes the whole change that tier for review.
     top = max((t["tier"] for t in plan["tasks"]), key=ROUTES.index)
     return {"status": "complete", "implementation_models": models, "done": done, "top_tier": top,
