@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.32.0 - 2026-12-24
+
+### Changed
+- Routing follows the measured Claude 5.6 scores (`opus` 104, `sonnet` 98): Sonnet writes standard, complex and critical
+  work, and Opus plans complex and critical work and reviews all three. While Claude is out, OpenRouter offers Sonnet for critical work.
+- Supercritical planning and review run on Opus at `xhigh`, on the Claude subscription, so a Claude-only setup no longer
+  waits for a human review, except when Opus wrote code in a failed critical run. Fable and GPT-6.3-astra, at `medium`, are the fallbacks.
+- Supercritical starts automatically: the decider's `supercritical` answer stands at or above `decider.min_confidence`,
+  and a critical task that still fails its tests after the fix passes is rerun once as supercritical before you are asked.
+- Codex without Claude: `gpt-6.2-sol` writes standard work, `gpt-6.1-terra` reviews it and a human checks. Before, Terra
+  wrote and Sol reviewed.
+- `gpt-6.1-terra` goes before `gpt-6-luna` for trivial, scout, style review and docs work.
+- `/smart-task` results list every model that wrote code in `writers`.
+- Gemini models leave the default implementation and review rows. Their `models` entries stay, so project rows that name them
+  keep working.
+
+### Upgrade notes
+- A project config that pins `implementation`, `review` or `architecture` rows keeps the old routing. Run
+  `engine_state.py status` to see the pinned rows, then remove them and any copied `models` scores.
+- To lower Opus's supercritical effort, set `"model_effort": {"opus": "<effort>"}` in `routing.review.supercritical` and
+  `routing.architecture.supercritical`.
+- If you set a supercritical row to `"effort": "ask"`, a run may now ask for an effort, or stop when headless, because the
+  decider picked the tier.
+
 ## 0.31.0 - 2026-12-23
 
 ### Added

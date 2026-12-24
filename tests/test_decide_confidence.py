@@ -54,6 +54,20 @@ def test_raw_supercritical_route_has_no_alternative(project, write_config, monke
     assert "suggests supercritical" in result["reason"]
 
 
+@pytest.mark.parametrize("confidence, prompt, route", [
+    (0.9, "add a button", "supercritical"),
+    (0.95, "drop the users table", "supercritical"),  # above the critical keyword floor
+    (0.89, "add a button", "critical"),
+    (None, "add a button", "critical"),
+])
+def test_supercritical_needs_confidence(project, write_config, monkeypatch, fake_openrouter, confidence, prompt, route):
+    enable_decider(write_config, monkeypatch)
+    answer_with(fake_openrouter, route="supercritical", confidence=confidence, alternative="complex")
+    result = json.loads(decide(project, prompt)[1])
+    assert (result["route"], result["alternative"], result["ask"]) == (route, None, False)
+    assert ("suggests supercritical" in result["reason"]) is (route == "critical")
+
+
 def test_floor_at_or_above_the_alternative_drops_it(project, write_config, monkeypatch, fake_openrouter):
     enable_decider(write_config, monkeypatch)
     answer_with(fake_openrouter, route="trivial", confidence=0.5, alternative="complex")
@@ -65,6 +79,8 @@ def test_min_confidence_comes_from_config(project, write_config, monkeypatch, fa
     enable_decider(write_config, monkeypatch, decider={"min_confidence": 0.5})
     answer_with(fake_openrouter, confidence=0.6, alternative="complex")
     assert json.loads(decide(project, "add a button")[1])["ask"] is False
+    answer_with(fake_openrouter, route="supercritical", confidence=0.6)
+    assert json.loads(decide(project, "add a button")[1])["route"] == "supercritical"
 
 
 @pytest.mark.parametrize("reported, expected", [

@@ -468,6 +468,7 @@ def test_review_after_escalated_fix_excludes_every_writer(repo, write_config):
     result = out["result"]
     assert [(e["engine"], e["why"]) for e in result["fix_events"]] == [
         ("claude", "fix pass on the same engine"), ("codex", "escalation to another engine")]
+    assert result["writers"] == ["sonnet", "gpt-6.1-terra"]
     assert result["tests"]["passed"] is True
     assert result["review_engine"] == "claude" and "review:codex" not in labels(out["calls"])
     assert next(c for c in out["calls"] if c["label"] == "review:claude")["model"] == "opus"

@@ -308,7 +308,7 @@ function stop(summary, filesChanged = []) {
     review_engine: 'none', review_findings: [], files_changed: filesChanged, tests: { skipped: true },
     docs: { engine: 'none', changed: false, files: [] },
     fallback_events: fallbackEvents, reroute_events: rerouteEvents, requires_human_review: true, summary, handoffs,
-    tasks: taskResults,
+    tasks: taskResults, writers: [...writers],
   }
 }
 const noEngine = (filesChanged = []) =>
@@ -461,7 +461,7 @@ const claudeSplit = p => Array.isArray(p.tasks) && p.tasks.length > 1
 async function plan(split = false) {
   if (!PLANNED.includes(ROUTE)) return null
   const ar = routing.ARCHITECTURE
-  // Headless supercritical outside auto mode: nobody chose the effort, so no top-model call.
+  // A supercritical `ask` row, headless outside auto mode: nobody chose the effort, so no architect call.
   // (An unavailable architecture engine also has no effort; that only skips the plan.)
   if (ar.engine !== 'none' && ar.requires_human_review && !ar.effort) {
     // The generated task id hashes the timestamp, so the rerun must reuse it to find the recorded effort.
@@ -613,7 +613,7 @@ async function runTests(label, phaseName) {
 }
 
 // Escalation after a failed fix pass: another engine at the job's route, else (unsplit work only) the architecture
-// model when it differs from the implementer. Supercritical's architecture model is the top model, which never implements.
+// model when it differs from the implementer. At supercritical that model never implements, so it stays free to review.
 async function escalation(job, engine, tier) {
   const limited = fallbackEvents.map(e => e.from)
   const other = await routeRole('implementation', [engine, ...limited], 'Fix', '', job)
@@ -991,6 +991,7 @@ return {
   route: ROUTE,
   implementation_engine: engine,
   implementation_model: tier.model,
+  writers: [...writers],
   implementation_effort: tier.effort,
   review_engine: reviewEngine,
   review_findings: reviewFindings,
