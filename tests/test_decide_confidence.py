@@ -75,6 +75,26 @@ def test_floor_at_or_above_the_alternative_drops_it(project, write_config, monke
     assert (result["route"], result["alternative"], result["ask"]) == ("critical", None, False)
 
 
+@pytest.mark.parametrize("confidence", [5, 90, -1, float("inf")])
+@pytest.mark.parametrize("fields, route, ask", [
+    ({"route": "supercritical"}, "critical", False),
+    ({"alternative": "complex"}, "standard", True),
+])
+def test_off_scale_confidence_is_unusable(project, write_config, monkeypatch, fake_openrouter,
+                                          confidence, fields, route, ask):
+    enable_decider(write_config, monkeypatch)
+    answer_with(fake_openrouter, confidence=confidence, **fields)
+    result = json.loads(decide(project, "add a button")[1])
+    assert (result["route"], result["confidence"], result["ask"]) == (route, 0.0, ask)
+
+
+def test_exactly_one_is_full_confidence(project, write_config, monkeypatch, fake_openrouter):
+    enable_decider(write_config, monkeypatch)
+    answer_with(fake_openrouter, route="supercritical", confidence=1)
+    result = json.loads(decide(project, "add a button")[1])
+    assert (result["route"], result["confidence"]) == ("supercritical", 1.0)
+
+
 def test_min_confidence_comes_from_config(project, write_config, monkeypatch, fake_openrouter):
     enable_decider(write_config, monkeypatch, decider={"min_confidence": 0.5})
     answer_with(fake_openrouter, confidence=0.6, alternative="complex")

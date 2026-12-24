@@ -112,7 +112,8 @@ def nxt(*extra, task_id="P1"):
 def test_next_walks_in_order_and_completes(repo):
     plan(repo, TWO)
     assert nxt()["task"]["id"] == "t1"
-    assert nxt("--done", "t1", "--model", "sonnet")["task"]["id"] == "t2"
+    out = nxt("--done", "t1", "--model", "sonnet")
+    assert out["task"]["id"] == "t2" and out["implementation_models"] == ["sonnet"]  # a later run needs them
     out = nxt("--done", "t2", "--model", "gpt-6.1-terra", "--model", "sonnet")
     assert out["status"] == "complete" and sorted(out["implementation_models"]) == ["gpt-6.1-terra", "sonnet"]
 
