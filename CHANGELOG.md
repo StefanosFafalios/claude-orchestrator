@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.1 - 2026-12-24
+
+### Fixed
+- A decider confidence outside 0..1 counts as 0.0 instead of full confidence, so it no longer starts supercritical work
+  or skips the question to you.
+- A resumed split `/smart-task` run that stops again now lists the earlier runs' models in `writers` too.
+
 ## 0.32.0 - 2026-12-24
 
 ### Changed

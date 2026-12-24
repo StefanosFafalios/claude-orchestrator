@@ -445,7 +445,7 @@ async function resumeSplit() {
   if (out.status !== 'next' && !atReview) return false
   const route = atReview && ROUTES.indexOf(out.top_tier) > ROUTES.indexOf(out.route) ? out.top_tier : out.route
   if (ROUTES.indexOf(route) > ROUTES.indexOf(ROUTE)) ROUTE = route
-  if (atReview) for (const m of out.implementation_models) writers.add(m)
+  for (const m of out.implementation_models) writers.add(m)
   SPLIT = { tasks: [], notes: [], next: atReview ? null : out.task }
   for (const id of out.done) taskResults.push({ id, earlier_run: true })
   log(atReview ? 'resuming the split plan at its review (every task is done)'
