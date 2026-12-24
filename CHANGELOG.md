@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.2 - 2026-12-24
+
+### Changed
+- A decider confidence outside 0..1 counts as the nearest valid value again: 1.2 is full confidence, -0.2 is none.
+  0.32.1 counted every such value as none.
+
 ## 0.32.1 - 2026-12-24
 
 ### Fixed
