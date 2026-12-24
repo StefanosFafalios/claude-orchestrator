@@ -171,9 +171,9 @@ def decide(prompt: str, config: dict, state: dict) -> dict:
     raw_decided = decided
     reason = f"decider ({picked['model']}): {str(answer.get('reason', ''))[:200]}"
     confidence = answer.get("confidence")
-    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
-        confidence = 0.0  # conservative: no usable confidence (NaN and off-scale included) means ask
-    confidence = float(confidence)
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or confidence != confidence:
+        confidence = 0.0  # conservative: no usable confidence means ask
+    confidence = min(max(float(confidence), 0.0), 1.0)  # off-scale: the nearest valid value
     alternative = answer.get("alternative")
     raw_alternative = alternative
     if alternative not in ROUTES or alternative == decided:
