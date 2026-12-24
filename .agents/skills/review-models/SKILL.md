@@ -42,24 +42,26 @@ not expired. Output is cheapest-first with `blended_usd_per_mtok = (3*prompt + c
 - List every model clearing the bar. Order every row cheapest-first by blended OpenRouter
   price; on a tie, the higher score goes first. Review rows can stay cheapest-first because
   the router keeps quality: it takes the first reviewer that scores at least the
-  implementer's model and is not that model.
+  implementer's model and is not that model. Two exceptions: the supercritical rows (below), and
+  `gpt-6.1-terra` before the cheaper `gpt-6-luna` in the trivial, `scout`, `style_review` and `docs` rows, because
+  Luna at `low` is not sufficient (index 8.9). Luna stays last for Codex accounts without Terra.
 - Set a row's `model_effort` only from benchmark results measured at different effort
   levels: a model's override is the cheapest effort whose score still meets the row's bar,
   so a stronger model may get a lower effort and a weaker fallback a higher one. No
   evidence, no new override, except to hold a top model at `medium` in a higher-effort row (owner rule).
-  The shipped `opus` at `high` in the supercritical `architecture` row stays.
+  `opus` runs at `xhigh` in the supercritical `review` and `architecture` rows (owner rule): at `high` they would match
+  the critical rows. The per-effort table in `decision-log.md` (2026-12-24) has the scores and costs.
 - Coverage: for every model an implementation row can pick on a Claude-only or a
   Codex-only setup, the review row for that route must hold a different model on the same
   engine scoring at least as high, or within 4 points when the row holds nothing stronger
   (the shipped-template test in `tests/test_route_engine.py` checks this). Strong models
   appended at the end of a review row cost nothing until needed. Never add a top model to
-  get coverage. Accepted gaps (human review): GPT-6.2-sol on Codex alone below critical, and
-  Opus on Claude alone at supercritical; the test lists them, so a new gap must be added there
-  on purpose.
+  get coverage. Accepted gap (human review): GPT-6.2-sol on Codex alone below critical;
+  the test lists it, so a new gap must be added there on purpose.
 - Never add a model below the quality bar just to give an engine work (no Codex-only tails):
   unavailable Codex names are skipped automatically.
-- The supercritical `review` row holds only the top models (`fable`, `gpt-6.3-astra`); the supercritical
-  `architecture` row adds `opus` last, for when they cannot run. Top models appear only in supercritical
+- The supercritical `review` and `architecture` rows hold `opus`, then `fable`, then `gpt-6.3-astra` (owner rule).
+  The top models (`fable`, `gpt-6.3-astra`) are fallbacks there and appear only in supercritical
   rows (owner rule; Fable runs only on OpenRouter): their effort is `medium` unless the user explicitly names an override.
 - `docs` (the end-of-task doc updater) follows the `style_review` rule: the same models and
   effort, cheapest-first, `low`. A config without `routing.docs` routes on `style_review`.

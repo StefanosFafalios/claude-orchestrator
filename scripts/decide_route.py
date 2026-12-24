@@ -3,9 +3,10 @@
 
 Usage: decide_route.py [--prompt-file F]  (default: the prompt on stdin)
 Exit 0 prints ``{"route", "reason", "model", "confidence", "alternative", "ask", "needs_research"[, "research_query"]}``; the route
-never falls below the keyword safety floor and never rises above ``critical`` (a
-``supercritical`` answer is reported in ``reason``). ``ask`` means confidence is below
-``decider.min_confidence`` (default 0.9) and a distinct ``alternative`` remains: the session asks the user. Exit 3 means "fallback: the session model classifies": OpenRouter is off,
+never falls below the keyword safety floor, and a ``supercritical`` answer below
+``decider.min_confidence`` (default 0.9) becomes ``critical``, with the suggestion in ``reason``.
+``ask`` means confidence is below that value and a distinct ``alternative`` remains: the session asks the user.
+Exit 3 means "fallback: the session model classifies": OpenRouter is off,
 has no key, is constrained or over budget, has no decider row, or the call failed in any
 way. A failure here never marks engine state: the decider is advisory and never blocks.
 """
@@ -84,7 +85,7 @@ DECISION_CRITERIA = {
     "standard": "a well-defined change in a few files",
     "complex": "multi-component, unclear root cause, design work",
     "critical": "security, auth, data/schema, payments, production, irreversible actions",
-    "supercritical": "needs frontier reasoning beyond known solutions (top model plans and reviews; never implements)",
+    "supercritical": "needs frontier reasoning beyond known solutions (best model plans and reviews; never implements)",
 }
 DECISION_TYPES = {
     "frontend": "user interface or client-side code",
@@ -177,14 +178,18 @@ def decide(prompt: str, config: dict, state: dict) -> dict:
     raw_alternative = alternative
     if alternative not in ROUTES or alternative == decided:
         alternative = ROUTES[ROUTES.index(decided) + 1] if decided != ROUTES[-1] else None
-    # The route is a binding floor, and supercritical gets none: a prompt-only guess must not
-    # force the top model. The session may still raise to supercritical from context.
+    min_confidence = config.get("decider", {}).get("min_confidence", 0.9)
+    # The route is a binding floor: an unsure prompt-only guess must not force the top model.
+    # The session may still raise to supercritical from context.
     if decided == "supercritical":
-        # critical is the cap and already sits between the model's candidates: nothing to ask.
-        decided, alternative = "critical", None
+        # Either it stands, or critical sits between the model's candidates: nothing to ask.
+        if confidence < min_confidence:
+            decided = "critical"
+        alternative = None
     elif alternative == "supercritical":  # also the synthesised default above a critical route
         alternative = "critical"
-    if "supercritical" in (raw_decided, raw_alternative):  # only what the model actually said
+    # Only what the model actually said, and only when the route does not already say it.
+    if decided != "supercritical" and "supercritical" in (raw_decided, raw_alternative):
         reason = f"{reason}; suggests supercritical"
     floor = classify(prompt)  # the raw prompt: redaction would hide credential keywords
     if floor["route"] in FLOOR_ROUTES and ROUTES.index(decided) < ROUTES.index(floor["route"]):
@@ -192,7 +197,7 @@ def decide(prompt: str, config: dict, state: dict) -> dict:
     if alternative is not None and (alternative == decided or (
             floor["route"] in FLOOR_ROUTES and ROUTES.index(alternative) < ROUTES.index(floor["route"]))):
         alternative = None
-    ask = alternative is not None and confidence < config.get("decider", {}).get("min_confidence", 0.9)
+    ask = alternative is not None and confidence < min_confidence
     result = {"route": decided, "reason": reason, "model": picked["model"],
               "confidence": confidence, "alternative": alternative, "ask": ask}
     detected_type = task_type(answer.get("type"))

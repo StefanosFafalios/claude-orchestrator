@@ -41,7 +41,7 @@ Steps:
    })
    ```
 
-   Supercritical runs use the row's effort (`medium` by default) or an effort the user named
+   Supercritical runs use the row's effort (by default `xhigh` for Opus, `medium` for its fallbacks) or an effort the user named
    with `engine_state.py set-effort`, which also applies to sub-tasks that pass
    `parent_task_id`. `permission_mode` matters only for a config that opts into an `ask` row
    (pass the mode from the hook's supercritical line; missing counts as `default`): there a
@@ -67,6 +67,8 @@ Steps:
 6. Report the selected engine, model, effort, files changed, test results,
    review findings, and any fallback event. If `requires_human_review` is true, say so first;
    on a paused OpenRouter run (exit 43) show the run id and its resume/stop commands.
+   The workflow stops and reports when tests stay red. For an unsplit `critical` task, do not ask yet: rerun it once
+   as `supercritical`, inline, as step 11 of the `cost-aware-orchestration` skill says.
 7. **Finishing after a pause (exit 43).** The workflow ends at the pause, so the code a
    resumed run writes is untested and unreviewed. If the user chooses to continue, do not
    relaunch the workflow with the original task (that redoes all of it). Instead:
