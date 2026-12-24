@@ -354,3 +354,63 @@ Mistral smoke test only.
   `~typesafe/jev-latest` and the router fell to `glm-5.3-flash`. `openrouter_budget.fetch_models` now asks for
   `output_modalities=text,decisions`; every mapped slug is in that list (checked 2026-12-22).
 - Model ids and routing order unchanged. Plugin 0.27.4 to 0.27.5. Spend: none.
+
+## 2026-12-24: Claude 5.6 scores, Sonnet writes and Opus reviews, Opus first at supercritical
+
+Method: `composite.md` (references 62 and 68.18 unchanged). Both 5.6 models now have a second independent result, so the
+holds of 2026-12-22 end. Evidence read 2026-12-24:
+- Artificial Analysis Intelligence Index, https://artificialanalysis.ai/leaderboards/models.
+- Terminal-Bench 4.1 official table, https://benchlm.ai/benchmarks/terminalBench2.
+
+| model | Intelligence Index | Terminal-Bench 4.1 | percentages | score (was → now) |
+|---|---|---|---|---|
+| `opus` (5.6) | 65 | 70.30 | 104.8, 103.1 | 93 → 104 |
+| `sonnet` (5.6) | 59 | 69.39 | 95.2, 101.8 | 89 → 98 |
+
+No other score changes. Index and cost per task by effort (same Artificial Analysis page; API prices, so subscription
+quota may drain differently):
+
+| Model / effort | Index | Cost per task |
+|---|---|---|
+| Opus 5.6 max / xhigh | 65.2 / 62.1 | $11.54 / $3.48 |
+| Opus 5.6 high / medium | 61.2 / 58.9 | $2.20 / $1.62 |
+| Sonnet 5.6 high / medium | 54.2 / 49.1 | $1.43 / $0.74 |
+| Fable 5.2 medium | 53.6 | $4.58 |
+| GPT-6.3 Astra medium | 53.7 | $1.21 |
+| GPT-6.2 Sol high / medium | 51.1 / 47.9 | $0.65 / $0.47 |
+| GPT-6.1 Terra medium / low | 33.7 / 25.0 | $0.20 / $0.08 |
+| Gemini 4 Carbon high / medium | 55.3 / 53.5 | $8.75 / $7.45 |
+| Gemini 4 Hydrogen medium | 36.4 | $0.95 |
+| Haiku 5.5 low | 17.2 | $0.18 |
+| GPT-6 Luna low | 8.9 | $0.01 |
+
+Row changes ("owner" = approved by the owner on 2026-12-24; "builder" = the builder's choice):
+
+| Row | Now | Reason | By |
+|---|---|---|---|
+| implementation.critical | sonnet | Opus (104) stays free to review Sonnet (98): the reviewer is the stronger model | owner |
+| implementation.complex | sonnet, gpt-6.2-sol | the same split, so Opus leaves the row; Carbon costs about six times Sonnet for one index point | builder |
+| implementation.standard | sonnet, gpt-6.2-sol | Terra and Hydrogen at medium score far below Sonnet and Sol; Carbon costs ten times Sonnet | builder |
+| review.standard | gpt-6.1-terra, sonnet, gpt-6.2-sol, opus | Carbon leaves on cost; Terra stays as the first pass on Sol's work with Codex alone | builder |
+| review.complex, review.critical | sonnet, gpt-6.2-sol, opus | Carbon leaves on cost; Opus reviews Sonnet | builder (Opus reviewing critical: owner) |
+| review.supercritical, architecture.supercritical | opus (`xhigh`), fable, gpt-6.3-astra (`medium`) | Opus scores highest and runs on the subscription; at `high` the tier would match critical | owner |
+| implementation.trivial; scout, style_review, docs (all routes) | `gpt-6.1-terra` inserted before `gpt-6-luna` | exception to cheapest-first: Luna at low is not sufficient (8.9); it stays last for accounts without Terra | builder |
+
+Owner approvals (2026-12-24):
+- Sonnet writes critical work and Opus reviews it.
+- Opus first for supercritical planning and review, at `xhigh`. This replaces "Fable first" (`composite.md` rule 8). Fable
+  and Astra still appear only in supercritical rows, run at `medium` unless the user names an effort, and never implement.
+- Supercritical starts automatically.
+- Codex alone, standard work: Sol writes, Terra reviews and a human checks.
+
+Builder's choices beyond the rows:
+- The decider's `supercritical` answer stands at or above the existing `decider.min_confidence` (0.9); below it the task
+  runs as critical. No keyword trigger.
+- A critical task still red after its fix passes is rerun once as supercritical, then the owner is asked.
+- The Gemini `models` entries stay, so project configs that name them keep working.
+
+Consequences: the accepted gap for Opus on Claude alone at supercritical is gone, because Opus no longer writes there. The
+review tolerance stays at 4 points. Sonnet is 6 points below Opus, so when Opus writes code (a failed fix, or a project that
+pins it) a human checks the review. Fable (98) and Astra (99) are also outside the tolerance.
+
+Plugin 0.31.0 to 0.32.0. No smoke tests: no new slugs. Spend: none.

@@ -27,9 +27,9 @@ The engines are `claude`, `codex` and `openrouter`. An engine disabled in `engin
 |---|---|---|
 | trivial | lookup, typo, rename, formatting, one-file edit, explanation | cheapest model in the trivial row / low |
 | standard | feature work, tests, docs, focused refactor | sonnet / medium |
-| complex | multi-file investigation, debugging, architecture, unknown root cause | sonnet / high, escalate to opus / high only if needed |
-| critical | production, security, migrations, auth/payment changes, irreversible or high blast-radius work | opus / high for planning and review |
-| supercritical | needs frontier reasoning beyond known solutions: novel algorithms, proofs, root causes that defeated a critical attempt | top model (e.g. fable) / medium; user-named effort overrides |
+| complex | multi-file investigation, debugging, architecture, unknown root cause | sonnet / high; opus / high plans and reviews |
+| critical | production, security, migrations, auth/payment changes, irreversible or high blast-radius work | sonnet / high; opus / high plans and reviews |
+| supercritical | needs frontier reasoning beyond known solutions: novel algorithms, proofs, root causes that defeated a critical attempt | opus / xhigh plans and reviews (fallbacks: fable, then gpt-6.3-astra, / medium); user-named effort overrides |
 
 ## Re-tiering
 
@@ -37,7 +37,8 @@ The model classifies with the full conversation and rubric. The hook supplies pe
 routes and a keyword safety floor covering only the literal prompt text; never choose below
 that floor. When OpenRouter is set up, healthy and within budget, a cheap model on the
 `routing.decider` row classifies the prompt first (`decide_route.py`, clamped to the keyword
-floor and capped at `critical`: a `supercritical` answer is only a suggestion in its reason). The decider may be a chat model or a `"decisions"` model (`models.<id>.api`); both return the same route, confidence and alternative. It sees only the prompt, so its route is a further floor: the session model raises it
+floor; a `supercritical` answer below `decider.min_confidence`, default 0.9, becomes `critical` with the
+suggestion in its reason, without a question). The decider may be a chat model or a `"decisions"` model (`models.<id>.api`); both return the same route, confidence and alternative. It sees only the prompt, so its route is a further floor: the session model raises it
 from conversation context, never lowers it, and an approval keeps the approved tier. Its exit 3
 on any failure returns classification to the session model; a Jev answer that is unusable, or an HTTP 400 or 404 from its endpoint, also asks the owner to open a GitHub issue on the plugin's repository (`https://github.com/StefanosFafalios/claude-orchestrator/issues`). When it reports `ask: true`
 (confidence below `decider.min_confidence`), the session asks the user to choose between its
@@ -53,17 +54,19 @@ other engine's fallback attempt. Applied re-tiers are listed in `reroute_events`
 
 ## Supercritical
 
-The top model only reasons, maps the task into sub-tasks (each at most `critical`, each
+A task becomes supercritical without asking: the session raises it from context, the decider is
+confident (see Re-tiering), or a critical task stays red after its fix ladder (see Test gate).
+Opus only reasons, maps the task into sub-tasks (each at most `critical`, each
 routed and implemented on its own tier) and reviews the result; it never implements
 (supercritical implementation uses the `critical` row). It keeps critical's safeguards (architect required,
-never downgraded, human review when engines are constrained). Effort defaults to `medium`;
-an effort the user names with `engine_state.py set-effort` overrides it for that task and
+never downgraded, human review when engines are constrained). Effort defaults to the
+row's (`xhigh` for Opus, `medium` for the fallback models); an effort the user names with `engine_state.py set-effort` overrides it for that task and
 its descendants. Configurations with an opt-in `ask` row retain the ask flow.
 
 Effort precedence: a user-named supercritical effort, then the `ask` flow, then the row's
 optional `model_effort` entry for the picked model, then the row's `effort`. A user-named
 effort covers only the supercritical review and architecture rows; there it applies to whichever model the
-row picks, including a fallback from the top model.
+row picks, including a fallback from Opus.
 
 ## Implementation
 
@@ -83,10 +86,13 @@ review. If none is usable: `engine: none`, human review.
 Headroom = remaining % − `thresholds.near_limit_pct`. For OpenRouter, remaining % is its
 budget pacing: the monthly key limit is the hard cap, and daily/weekly caps (yearly allowance
 × 3/365 and × 2/52) pace spend. `fallback.<src>_to_<dst>: false` stops work moving from
-`src` to `dst`. Critical implementation lists only the strongest implementing model
-(opus), so it never moves to a weaker model: while Claude is constrained it runs on another
-engine only when that engine serves the same model (OpenRouter's `anthropic/claude-opus-…`),
+`src` to `dst`. Critical implementation lists only sonnet, so it never
+moves to a weaker model and leaves opus free to review: while Claude is limited it runs on another
+engine only when that engine serves the same model (OpenRouter's `anthropic/claude-sonnet-…`),
 else it stops with `engine: none` and human review.
+
+Codex without Claude: gpt-6.2-sol writes standard and complex work. gpt-6.1-terra reviews standard work and a
+human checks it; complex work has no model reviewer, so a human reviews. Critical work has no implementer.
 
 ## Test gate
 
@@ -95,16 +101,30 @@ one escalation to another engine at the same route (or the architecture model wh
 other engine can take it), then stop and ask. The review that follows excludes every model
 that wrote code.
 
+A critical task still red after this ladder is handed off and rerun once as `supercritical`, without
+asking; if that also fails, stop and ask. Every other tier, and any sub-task of a split plan, still
+stops and asks. `/smart-task` stops and reports; the session applies the rule and runs the rerun
+inline, not through `/smart-task` (its handoff path skips the plan):
+
+- Order: the architecture step at `supercritical` with the failure output in the brief, then
+  implementation, tests and review.
+- The review passes every model that wrote code in the failed run as `--implementation-model` (from a
+  workflow result: `writers`). If Opus was one of them, which is usual because the critical ladder tiers up to
+  it when no other engine serves Sonnet, no Claude model can review. Astra, or Fable after a yes, may, but both score more than 4 points
+  below Opus, so a human also checks.
+- At `supercritical` there is no tier-up to Opus in the fix ladder: one fix pass, another engine if one
+  serves the row, then stop and ask. Opus stays free to review unless it wrote in the failed run.
+
 ## Review
 
 The reviewer is chosen by capability, not by engine: the first model in the route's
 row (rows are ordered cheapest first) that is at least as capable as the implementer's model (`--implementation-model`), or within
-4 points of it when the row holds nothing stronger (top models are kept for supercritical work),
+4 points of it when the row holds nothing stronger (a weaker one is flagged for a human check),
 on whichever engine can serve it, using the same headroom and constrained rules as
 implementation. Same-model safeguard: a model that implemented (any engine), including a
 fix-pass escalation or a fallback model, is skipped; pass each as a repeated
-`--implementation-model`, and the reviewer must be at least as capable as the strongest. Trivial tasks get no model review: the tests and lint gate them. Supercritical review uses the top
-model, which never implements. Claude reviews run as the `reviewer` agent; Codex and OpenRouter
+`--implementation-model`, and the reviewer must be at least as capable as the strongest. Trivial tasks get no model review: the tests and lint gate them. Supercritical review uses
+Opus, which never implements at that tier. Claude reviews run as the `reviewer` agent; Codex and OpenRouter
 reviews run inside `orchestrate.py step --role review`, which builds the request and returns findings.
 
 With `review.split` (default true) the main review covers correctness, efficiency and
@@ -116,7 +136,8 @@ six categories) or when its routed engine is constrained. Off Claude it runs thr
 
 ## Scout
 
-The cheapest model in the scout row, low effort, on the first healthy engine that serves one;
+The first model in the scout row (cheapest first, except gpt-6.1-terra before gpt-6-luna, which is too weak at low
+effort; the trivial, style review and docs rows do the same), low effort, on the first healthy engine that serves one;
 off Claude it runs read-only through the engine's wrapper. A constrained pick (one atomic
 task, human review) is skipped rather than spending scarce quota. Trivial tasks get no scout.
 
@@ -145,9 +166,9 @@ A constrained pick is skipped.
 ## Architecture
 
 Claude first while healthy: sonnet / high for trivial and standard (used only to escalate a
-failed fix), opus / high for complex and critical, the top model / medium for supercritical.
+failed fix), opus / high for complex and critical, opus / xhigh for supercritical.
 Claude constrained and another engine usable: that engine.
-Claude near limit and the others limited: Claude sonnet / high instead of opus, with human review.
+Claude near limit and the others limited: Claude keeps the row's model and effort, with human review.
 
 ## Split plans
 

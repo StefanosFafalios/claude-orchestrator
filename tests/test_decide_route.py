@@ -51,7 +51,7 @@ def test_keyword_floor_clamps_the_decided_route_up(project, write_config, monkey
 
 
 def test_decider_floor_stops_at_critical(project, write_config, monkeypatch, fake_openrouter):
-    """Supercritical has no floor: only the session, with the whole conversation, may pick it."""
+    """A supercritical answer without a usable confidence becomes critical."""
     enable_decider(write_config, monkeypatch)
     fake_openrouter.chat_body = fake_openrouter.answer('{"route": "supercritical", "reason": "novel proof"}')
     code, out, _ = decide(project, "prove the scheduler never deadlocks")

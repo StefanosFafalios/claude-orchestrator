@@ -40,7 +40,7 @@ def test_examples(task, route):
 def test_security_sensitive_is_critical(task):
     result = classify(task)
     assert result["route"] == "critical"
-    assert result["recommended_model"] == "opus"
+    assert result["recommended_model"] == "sonnet"
 
 
 @pytest.mark.parametrize("task", [

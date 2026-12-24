@@ -129,7 +129,7 @@
       }
     },
     "opus": {
-      "score": 93,
+      "score": 104,
       "engines": {
         "claude": "opus",
         "openrouter": "anthropic/claude-opus-5.6"
@@ -142,7 +142,7 @@
       }
     },
     "sonnet": {
-      "score": 89,
+      "score": 98,
       "engines": {
         "claude": "sonnet",
         "openrouter": "anthropic/claude-sonnet-5.6"
@@ -240,15 +240,13 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
       },
       "standard": {
         "models": [
-          "gpt-6.1-terra",
-          "gemini-4-hydrogen",
-          "gemini-4-carbon",
           "sonnet",
           "gpt-6.2-sol"
         ],
@@ -256,16 +254,14 @@
       },
       "complex": {
         "models": [
-          "gemini-4-carbon",
           "sonnet",
-          "gpt-6.2-sol",
-          "opus"
+          "gpt-6.2-sol"
         ],
         "effort": "high"
       },
       "critical": {
         "models": [
-          "opus"
+          "sonnet"
         ],
         "effort": "high"
       }
@@ -274,7 +270,6 @@
       "standard": {
         "models": [
           "gpt-6.1-terra",
-          "gemini-4-carbon",
           "sonnet",
           "gpt-6.2-sol",
           "opus"
@@ -283,7 +278,6 @@
       },
       "complex": {
         "models": [
-          "gemini-4-carbon",
           "sonnet",
           "gpt-6.2-sol",
           "opus"
@@ -292,7 +286,6 @@
       },
       "critical": {
         "models": [
-          "gemini-4-carbon",
           "sonnet",
           "gpt-6.2-sol",
           "opus"
@@ -301,10 +294,14 @@
       },
       "supercritical": {
         "models": [
+          "opus",
           "fable",
           "gpt-6.3-astra"
         ],
-        "effort": "medium"
+        "effort": "medium",
+        "model_effort": {
+          "opus": "xhigh"
+        }
       }
     },
     "architecture": {
@@ -338,13 +335,13 @@
       },
       "supercritical": {
         "models": [
+          "opus",
           "fable",
-          "gpt-6.3-astra",
-          "opus"
+          "gpt-6.3-astra"
         ],
         "effort": "medium",
         "model_effort": {
-          "opus": "high"
+          "opus": "xhigh"
         }
       }
     },
@@ -355,6 +352,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -365,6 +363,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -375,6 +374,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -385,6 +385,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -396,6 +397,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -405,6 +407,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -414,6 +417,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -423,6 +427,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -434,6 +439,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -443,6 +449,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -452,6 +459,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -461,6 +469,7 @@
           "mistral-5-flash",
           "deepseek-v4.1-flash",
           "haiku",
+          "gpt-6.1-terra",
           "gpt-6-luna"
         ],
         "effort": "low"
@@ -514,7 +523,7 @@
     }
   },
   "map_meta": {
-    "reviewed": "2026-12-22",
+    "reviewed": "2026-12-24",
     "log": ".claude/skills/review-models/decision-log.md"
   }
 }
