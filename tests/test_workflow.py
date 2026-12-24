@@ -952,6 +952,21 @@ def test_rerun_with_the_same_task_id_resumes_the_split_plan(repo, write_config):
     assert [t["status"] for t in saved["tasks"]] == ["done", "done"]
 
 
+def test_a_resumed_run_that_stops_again_keeps_earlier_writers(repo, write_config):
+    write_config({"engines": {"codex": False}, "commands": {"test": "true"}})
+    first = split_scenario(**{"implement:claude": [DONE, dict(DONE, ok=False)]})
+    first["args"]["task_id"] = "writers"
+    run(repo, first)  # t1 done, t2 stops
+    path = repo / ".claude/orchestrator/runs/writers/plan.json"
+    saved = json.loads(path.read_text())
+    assert [t["status"] for t in saved["tasks"]] == ["done", "pending"]
+    saved["tasks"][0]["models"] = ["gpt-6.1-terra"]  # a model the second run never calls
+    path.write_text(json.dumps(saved))
+    second = split_scenario(**{"implement:claude": [dict(DONE, ok=False)]})
+    second["args"]["task_id"] = "writers"
+    assert "gpt-6.1-terra" in run(repo, second)["result"]["writers"]
+
+
 def test_a_tampered_plan_task_stops_before_any_command(repo, write_config):
     write_config({"engines": {"codex": False}})
     root = repo / ".claude/orchestrator/runs/tamper"
