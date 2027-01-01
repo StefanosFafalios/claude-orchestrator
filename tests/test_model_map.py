@@ -140,6 +140,15 @@ def test_load_config_reports_type_rows_the_template_lacks(write_config, monkeypa
     assert load_config()["pinned_rows"] == ["implementation.complex.types.frontend"]
 
 
+def test_cheap_rows_run_cheapest_first():
+    routing = json.loads(TEMPLATE.read_text())["routing"]
+    style = ["deepseek-v4.1-flash", "muse-ember-1.1", "haiku", "mistral-5-flash", "gpt-6.1-terra", "gpt-6-luna"]
+    cheap = [style[0], "mistral-5-nano", *style[1:]]  # nano is placed only in trivial and scout
+    assert routing["implementation"]["trivial"]["models"] == cheap
+    assert all(r["models"] == cheap for r in routing["scout"].values())
+    assert all(r["models"] == style for role in ("style_review", "docs") for r in routing[role].values())
+
+
 def test_decider_row_is_optional_and_single():
     template = json.loads(TEMPLATE.read_text())
     assert template["routing"]["decider"] == {"standard": {"models": ["jev", "glm-5.3-flash"], "effort": "low"}}

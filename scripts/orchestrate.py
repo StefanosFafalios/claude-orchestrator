@@ -339,7 +339,10 @@ def step(args: argparse.Namespace) -> dict:
     brief = redact(write_handoff.read_arg(args.brief)) if args.brief else ""
     tried = list(args.exclude_engine or ())
     query = redact(write_handoff.read_arg(args.query)) if args.query else ""
-    if args.role == "research" and not query:
+    if (args.role == "research" and not (args.handoff or args.limited_engine)
+            and not (brief.strip() or query.strip())):
+        raise ConfigError("research needs --brief or --query")
+    if args.role == "research" and not query.strip():
         tried.append("openrouter")  # OpenRouter research sends only a generic query, never the task text
     events: list = []
     prompt_file = None  # reused across a fallback for every role but implementation
@@ -374,13 +377,28 @@ def step(args: argparse.Namespace) -> dict:
             if handoff:
                 prompt = (f"Read the orchestration handoff at {handoff}. Complete only its \"Remaining work\". "
                           "Do not redo anything listed under \"Do not redo\". Follow its constraints and output contract.")
+                if args.role == "research" and query.strip():
+                    prompt += f" The research question is in {_write(log_dir / 'query.txt', query)}."
             else:
+                if args.role == "research" and query:
+                    brief = (f"{brief}\n" if brief else "") + f"Research question: {query}\n"
                 prompt = f"Read {_write(log_dir / 'brief.md', brief)} and do what it asks."
             return dict(result, status="agent", agent=f"{PLUGIN}:{AGENTS[args.role]}", prompt=prompt)
         engine = routed["engine"]
         before = snapshot(root)
         env, argv = {}, None
-        if handoff:
+        # Research comes before the handoff: OpenRouter gets only the query, Codex keeps search and the question.
+        if args.role == "research" and engine == "openrouter":
+            argv = [sys.executable, str(SCRIPTS / "research_run.py"), "--query-file", str(_write(log_dir / "query.txt", query)),
+                    "--model", routed["model"]] + (["--effort", routed["effort"]] if routed["effort"] else [])
+        elif args.role == "research":
+            env["CODEX_SEARCH"] = "1"
+            task = redact((root / handoff).read_text(encoding="utf-8")) if handoff else brief
+            prompt_file = _write(log_dir / "prompt.md", (
+                f"Task ({args.task_route}): {task}\n" + (f"Research question: {query}\n" if query else "") +
+                "\nFind the outside knowledge this task needs (current docs, API facts, recent changes) and return a short "
+                "sourced report. Search only with generic queries: never include code, paths, project names or secrets."))
+        elif handoff:
             prompt_file = handoff
         elif args.role == "implementation":
             prompt_file = _handoff(args, log_dir, engine, brief)
@@ -391,15 +409,6 @@ def step(args: argparse.Namespace) -> dict:
                 brief, args.role, args.relevant_file or [], tests_text, args.style_skipped, config, root))
             if engine == "openrouter":
                 argv = [sys.executable, str(SCRIPTS / "review_run.py"), str(prompt_file)]
-        elif args.role == "research" and engine == "openrouter":
-            argv = [sys.executable, str(SCRIPTS / "research_run.py"), "--query-file", str(_write(log_dir / "query.txt", query)),
-                    "--model", routed["model"]] + (["--effort", routed["effort"]] if routed["effort"] else [])
-        elif args.role == "research":
-            env["CODEX_SEARCH"] = "1"
-            prompt_file = _write(log_dir / "prompt.md", (
-                f"Task ({args.task_route}): {brief}\n" + (f"Research question: {query}\n" if query else "") +
-                "\nFind the outside knowledge this task needs (current docs, API facts, recent changes) and return a short "
-                "sourced report. Search only with generic queries: never include code, paths, project names or secrets."))
         elif args.role == "docs":
             prompt_file = prompt_file or _write(log_dir / "prompt.md", _docs_prompt(brief))
         else:

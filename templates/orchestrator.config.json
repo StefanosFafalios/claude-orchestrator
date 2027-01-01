@@ -188,9 +188,15 @@
       }
     },
     "mistral-5-nano": {
-      "score": 53,
+      "score": 55,
       "engines": {
         "openrouter": "mistralai/mistral-5-nano"
+      }
+    },
+    "muse-ember-1.1": {
+      "score": 65,
+      "engines": {
+        "openrouter": "meta/muse-ember-1.1"
       }
     },
     "gpt-6-luna": {
@@ -226,7 +232,7 @@
       }
     },
     "glm-5.3-flash": {
-      "score": 42,
+      "score": 48,
       "engines": {
         "openrouter": "z-ai/glm-5.3-flash"
       }
@@ -236,10 +242,11 @@
     "implementation": {
       "trivial": {
         "models": [
-          "mistral-5-nano",
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "mistral-5-nano",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -348,10 +355,11 @@
     "scout": {
       "standard": {
         "models": [
-          "mistral-5-nano",
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "mistral-5-nano",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -359,10 +367,11 @@
       },
       "complex": {
         "models": [
-          "mistral-5-nano",
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "mistral-5-nano",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -370,10 +379,11 @@
       },
       "critical": {
         "models": [
-          "mistral-5-nano",
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "mistral-5-nano",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -381,10 +391,11 @@
       },
       "supercritical": {
         "models": [
-          "mistral-5-nano",
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "mistral-5-nano",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -394,9 +405,10 @@
     "style_review": {
       "standard": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -404,9 +416,10 @@
       },
       "complex": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -414,9 +427,10 @@
       },
       "critical": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -424,9 +438,10 @@
       },
       "supercritical": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -436,9 +451,10 @@
     "docs": {
       "standard": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -446,9 +462,10 @@
       },
       "complex": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -456,9 +473,10 @@
       },
       "critical": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -466,9 +484,10 @@
       },
       "supercritical": {
         "models": [
-          "mistral-5-flash",
           "deepseek-v4.1-flash",
+          "muse-ember-1.1",
           "haiku",
+          "mistral-5-flash",
           "gpt-6.1-terra",
           "gpt-6-luna"
         ],
@@ -523,7 +542,7 @@
     }
   },
   "map_meta": {
-    "reviewed": "2026-12-24",
+    "reviewed": "2027-01-01",
     "log": ".claude/skills/review-models/decision-log.md"
   }
 }

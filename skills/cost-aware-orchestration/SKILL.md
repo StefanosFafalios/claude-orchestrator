@@ -57,7 +57,9 @@ Workflow:
    `route_engine.py` alone shows a route without running it. Headless runs never use OpenRouter.
    Any script exiting 2 means invalid configuration: report the error and stop.
 5. Use the selected Claude model and effort for normal work. Trivial tasks: do them
-   directly, no subagents, no review fan-out.
+   directly, no subagents, no review fan-out. At standard or above, a step you do yourself although its
+   row names an agent or engine needs the line `inline: <role>, <reason>`. Never review your own code inline: if no
+   reviewer can run, say it is unreviewed and ask.
 6. Use the `scout` role for repository exploration. When a nontrivial task needs outside
    knowledge (current docs, API facts, recent changes), run the `research` step; the query must
    be generic, with no code, paths or project names (OpenRouter receives only the query).
