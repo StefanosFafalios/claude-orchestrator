@@ -212,7 +212,7 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
                      "status ask (AskUserQuestion), paused (ask continue/stop).")
     for engine, label in LABELS.items():
         if engine in delegated:
-            lines.append(f"Rows marked [{label}] implement on {label}: delegate; edit here only as a named inline step.")
+            lines.append(f"Rows marked [{label}] implement on {label}: delegate; edit here only with an inline: line.")
     if any("/ASK" in row for row in rows):
         lines.append(f"Supercritical task id {task_key}: before the first top-model step ask the user which effort (low|medium|high|xhigh|max; cost rises steeply), then run engine_state.py set-effort --task-id {task_key} --effort <e>. Route its sub-tasks with route_engine.py --task-id <sub> --parent-task-id {task_key} --permission-mode {permission_mode or 'default'}.")
     elif any(row.startswith("supercritical:") for row in rows):
@@ -230,7 +230,7 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
         lines.extend(type_lines)
     lines.append("Re-tier: switch rows via handoff, never down from critical. One --task-id per plan task; architect task lists: orchestrate.py plan.")
     lines.append("Never hand a step to a running agent on another model. Agent refused: apply its fix; \"no verdict\": re-issue unchanged.")
-    lines.append("Visibility: a line per step: role, engine/inline, why. Steps: Bash run_in_background, await notice, don't read output early. Relay approach and key decisions in <=3 bullets.")
+    lines.append("Visibility: a line per step: role, engine/inline, why. Steps: Bash run_in_background, await notice, don't read output early. Relay approach, key decisions in <=3 bullets.")
     return "\n".join(lines)
 
 

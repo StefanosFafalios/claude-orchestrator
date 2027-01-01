@@ -416,7 +416,7 @@ def test_openrouter_implementation_row_delegates(project, write_config, monkeypa
     approve(project, "add a button")
     text = context(project, "add a button")
     assert "implement=[OpenRouter] OpenRouter/vendor/model/medium" in text
-    assert "Rows marked [OpenRouter] implement on OpenRouter: delegate; edit here only as a named inline step." in text
+    assert "Rows marked [OpenRouter] implement on OpenRouter: delegate; edit here only with an inline: line." in text
     assert "orchestrate.py step" in text and "openrouter_run.py <handoff>" not in text
 
 
