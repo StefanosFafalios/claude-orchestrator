@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.6 - 2027-01-01
+
+### Changed
+- The injected policy says that routing rows outrank an agent's general defaults about delegating. This covers routing
+  only, never approvals, permissions or safety, and your own instructions still win.
+- Each step's line names its role and engine. Work at standard tier or above that the session does itself, where the row
+  names an agent or engine, must say `inline: <role>, <reason>` instead of passing silently. Reviewing
+  its own code inline is never allowed.
+
 ## 0.32.5 - 2027-01-01
 
 ### Fixed

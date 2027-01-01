@@ -149,6 +149,19 @@ def test_directive_rows_rubric_and_floor(project, write_config):
     assert "pytest -q" in text and "Visibility:" in text
 
 
+def test_policy_ranks_routing_rows_and_makes_inline_work_visible(project, write_config):
+    write_config({})
+    text = context(project, "add a button")
+    precedence = next(line for line in text.splitlines() if line.startswith("Who runs a step:"))
+    assert "outrank your general defaults about delegating" in precedence
+    assert "never approvals, permissions or safety" in precedence and "user's own words still win" in precedence
+    inline = next(line for line in text.splitlines() if line.startswith("Inline is allowed"))
+    assert "at standard or above" in inline and "`inline: <role>, <reason>`" in inline
+    assert "Never review your own code inline" in inline
+    visibility = next(line for line in text.splitlines() if line.startswith("Visibility:"))
+    assert "role, engine/inline, why" in visibility
+
+
 def test_directive_shows_only_different_type_rows(project, write_config):
     default = context(project, "add a button")
     assert "Types (only if clearly one)" not in default and "/frontend:" not in default
@@ -403,7 +416,7 @@ def test_openrouter_implementation_row_delegates(project, write_config, monkeypa
     approve(project, "add a button")
     text = context(project, "add a button")
     assert "implement=[OpenRouter] OpenRouter/vendor/model/medium" in text
-    assert "Rows marked [OpenRouter] implement on OpenRouter: delegate" in text
+    assert "Rows marked [OpenRouter] implement on OpenRouter: delegate; edit here only as a named inline step." in text
     assert "orchestrate.py step" in text and "openrouter_run.py <handoff>" not in text
 
 
