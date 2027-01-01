@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.4 - 2027-01-01
+
+### Fixed
+- A research step that runs on a Claude agent now gets the `--query` question; it was dropped, leaving an empty brief
+  when there was no `--brief`. A research step with neither now exits with an error.
+
 ## 0.32.3 - 2027-01-01
 
 ### Changed
