@@ -230,7 +230,7 @@ The shipped defaults list models in preference order; each engine uses the first
 
 | Role | Full setup (Claude, Codex, OpenRouter) | Claude only |
 |---|---|---|
-| trivial implementation | mistral-5-nano, mistral-5-flash, deepseek-v4.1-flash, haiku, gpt-6.1-terra, gpt-6-luna (low) | haiku, low |
+| trivial implementation | deepseek-v4.1-flash, mistral-5-nano, muse-ember-1.1, haiku, mistral-5-flash, gpt-6.1-terra, gpt-6-luna (low) | haiku, low |
 | standard implementation | sonnet, gpt-6.2-sol (medium) | sonnet, medium |
 | complex implementation | sonnet, gpt-6.2-sol (high) | sonnet, high |
 | critical implementation | sonnet (high) | sonnet, high |

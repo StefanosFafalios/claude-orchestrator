@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.3 - 2027-01-01
+
+### Changed
+- The cheap rows (trivial implementation, scout, style review, docs) are back in price order on OpenRouter: DeepSeek V4.1
+  Flash first, Mistral 5 Flash after Haiku. Muse Ember 1.1 (`meta/muse-ember-1.1`) joins them, ahead of Haiku.
+
 ## 0.32.2 - 2026-12-24
 
 ### Changed
