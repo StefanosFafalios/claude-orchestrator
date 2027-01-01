@@ -414,3 +414,43 @@ review tolerance stays at 4 points. Sonnet is 6 points below Opus, so when Opus 
 pins it) a human checks the review. Fable (98) and Astra (99) are also outside the tolerance.
 
 Plugin 0.31.0 to 0.32.0. No smoke tests: no new slugs. Spend: none.
+
+## 2027-01-01: Grok 5 check, Muse Ember 1.1 added, cheap rows back in price order (owner approved)
+
+Method: `composite.md` (references 62 and 68.18 unchanged). Evidence read 2027-01-01:
+- Artificial Analysis Intelligence Index, https://artificialanalysis.ai/leaderboards/models and
+  https://artificialanalysis.ai/models/grok-5.
+- Terminal-Bench 4.1 official table, https://benchlm.ai/benchmarks/terminalBench2 (snapshot 2027-01-01).
+- Prices: `catalog.py` (OpenRouter list prices, blended $/Mtok).
+
+Grok 5: not added. It is in beta and OpenRouter lists no slug for it (`~x-ai/grok-latest` still has Grok 4.7's context and
+price). One usable benchmark: index 60 (Max and High), single value 96.8 (97); Medium 57, Low 48. It has no row in the
+official Terminal-Bench table; the published 67.7 equals the vendor's launch figure and was not used. At high effort it
+costs $2.98 per task, against $2.20 for Opus 5.6 (index 61.2) and $1.43 for Sonnet 5.6 (54.2), both read 2026-12-24. The $2.98
+is from the leaderboard. Its list price ($2 in, $6 out, blended 3.00) is below Sonnet's, so weigh cost per task, not
+only blended price, before placing it. Recheck when it has a slug and an official Terminal-Bench result.
+
+| model | Intelligence Index | Terminal-Bench 4.1 | blended price (was, now) | score (was, now) |
+|---|---|---|---|---|
+| `deepseek-v4.1-flash` (1017) | no matching snapshot | 38.48 | 0.175, 0.105 | 56 held |
+| `mistral-5-nano` | 34 | not on the official table | 0.0615, 0.123 | 53, 55 (one benchmark) |
+| `muse-ember-1.1` | 37 | 47.27 | new, 0.14 | new, 65 |
+| `haiku` | 34 | 40.00 | 0.20, 0.20 | 57, 57 |
+| `mistral-5-flash` | 37 | not on the official table | 0.123, 0.246 | 60, 60 (one benchmark) |
+| `glm-5.3-flash` | 26 | 36.97 | not compared, 0.119 | 42, 48 (now two benchmarks) |
+
+Rows, cheapest first again (Terra before Luna stays):
+- `implementation.trivial` and `scout`: deepseek-v4.1-flash, mistral-5-nano, muse-ember-1.1, haiku, mistral-5-flash,
+  gpt-6.1-terra, gpt-6-luna.
+- `style_review` and `docs`: the same without mistral-5-nano, which was placed only in the trivial and scout rows on
+  2026-12-19; this review does not widen that.
+- No other row changes. Every other recomputed score matches the config.
+
+Considered and not added: Gemini Helium (55 and 60.61, composite 89): it ties `gpt-6.2-sol` but costs $3.78 per task
+at xhigh, against $1.14 for Sol at max (the leaderboard rows, read 2027-01-01).
+
+Smoke test (owner-approved): `meta/muse-ember-1.1`, read-only, one task that counts the `.py` files in `scripts/`. It made
+the tool call and reported 22, which matches the directory. The `meta` provider has now passed. Spend: 39,102 tokens, at most
+1.4 cents even if every token were output, at list prices ($0.07 in, $0.35 out per Mtok).
+
+Plugin 0.32.2 to 0.32.3.
