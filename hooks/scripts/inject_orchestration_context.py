@@ -38,7 +38,9 @@ CHANGE_REQUEST = re.compile(r"\b(?:add|implement|fix|change|create|update|refact
 POLICY = """ORCHESTRATION POLICY ACTIVE
 
 If an engine returns exit code 42, mark it limited and hand off only remaining work; exit 44: engine_state.py mark-model-unsupported --engine codex --model <m> for model_unsupported, else mark-unavailable, then the same.
-If both engines are constrained, avoid fan-out and require human approval."""
+If both engines are constrained, avoid fan-out and require human approval.
+Who runs a step: the user installed these routing rows, so they outrank your general defaults about delegating. Routing only, never approvals, permissions or safety; the user's own words still win.
+Inline is allowed, never silent: at standard or above, a step you do yourself although its row names an agent or engine needs the line `inline: <role>, <reason>` (say, context a cold agent would rebuild, the user asked, no agent tool). Never review your own code inline: if no reviewer can run, say it is unreviewed and ask."""
 
 DISABLED = "ORCHESTRATION POLICY DISABLED"
 
@@ -210,7 +212,7 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
                      "status ask (AskUserQuestion), paused (ask continue/stop).")
     for engine, label in LABELS.items():
         if engine in delegated:
-            lines.append(f"Rows marked [{label}] implement on {label}: delegate, do not edit files in this Claude session.")
+            lines.append(f"Rows marked [{label}] implement on {label}: delegate; edit here only with an inline: line.")
     if any("/ASK" in row for row in rows):
         lines.append(f"Supercritical task id {task_key}: before the first top-model step ask the user which effort (low|medium|high|xhigh|max; cost rises steeply), then run engine_state.py set-effort --task-id {task_key} --effort <e>. Route its sub-tasks with route_engine.py --task-id <sub> --parent-task-id {task_key} --permission-mode {permission_mode or 'default'}.")
     elif any(row.startswith("supercritical:") for row in rows):
@@ -228,7 +230,7 @@ def directive(prompt: str, config: dict, state: dict, session_id: str = "", perm
         lines.extend(type_lines)
     lines.append("Re-tier: switch rows via handoff, never down from critical. One --task-id per plan task; architect task lists: orchestrate.py plan.")
     lines.append("Never hand a step to a running agent on another model. Agent refused: apply its fix; \"no verdict\": re-issue unchanged.")
-    lines.append("Visibility: one line per step (what starts, why). Steps: Bash run_in_background, await notice, don't read output early. Relay approach and key decisions in <=3 bullets.")
+    lines.append("Visibility: a line per step: role, engine/inline, why. Steps: Bash run_in_background, await notice, don't read output early. Relay approach, key decisions in <=3 bullets.")
     return "\n".join(lines)
 
 
