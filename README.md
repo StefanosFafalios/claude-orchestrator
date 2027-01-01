@@ -230,7 +230,7 @@ The shipped defaults list models in preference order; each engine uses the first
 
 | Role | Full setup (Claude, Codex, OpenRouter) | Claude only |
 |---|---|---|
-| trivial implementation | mistral-5-nano, mistral-5-flash, deepseek-v4.1-flash, haiku, gpt-6.1-terra, gpt-6-luna (low) | haiku, low |
+| trivial implementation | deepseek-v4.1-flash, mistral-5-nano, muse-ember-1.1, haiku, mistral-5-flash, gpt-6.1-terra, gpt-6-luna (low) | haiku, low |
 | standard implementation | sonnet, gpt-6.2-sol (medium) | sonnet, medium |
 | complex implementation | sonnet, gpt-6.2-sol (high) | sonnet, high |
 | critical implementation | sonnet (high) | sonnet, high |
@@ -255,6 +255,9 @@ work stops for you.
 
 On every prompt a local hook reads quota state and supplies per-tier routes and a keyword
 safety floor. The model classifies using the rubric and conversation, then follows the selected route.
+The injected policy ranks those routes above the agent's own defaults about delegating (never above approvals,
+permissions, safety or your instructions). At standard tier or above, a step the session does itself although its row
+names an agent or engine is announced as `inline: <role>, <reason>`. It never reviews its own code inline.
 With OpenRouter set up, healthy and within budget, the hook instead has the model save the prompt
 to a file with the Write tool and run `decide_route.py --prompt-file <file>`: one cheap OpenRouter
 call (the `routing.decider` row) picks a tier, never below the keyword floor. A `supercritical` answer stands only at or

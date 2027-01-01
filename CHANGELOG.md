@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.32.6 - 2027-01-01
+
+### Changed
+- The injected policy says that routing rows outrank an agent's general defaults about delegating. This covers routing
+  only, never approvals, permissions or safety, and your own instructions still win.
+- Each step's line names its role and engine. Work at standard tier or above that the session does itself, where the row
+  names an agent or engine, must say `inline: <role>, <reason>` instead of passing silently. Reviewing
+  its own code inline is never allowed.
+
+## 0.32.5 - 2027-01-01
+
+### Fixed
+- A research step that takes over from a handoff now gets the `--query` question. Codex keeps web search on, and
+  OpenRouter receives only the query, never the handoff text.
+
+## 0.32.4 - 2027-01-01
+
+### Fixed
+- A research step that runs on a Claude agent now gets the `--query` question; it was dropped, leaving an empty brief
+  when there was no `--brief`. A research step with neither now exits with an error.
+
+## 0.32.3 - 2027-01-01
+
+### Changed
+- The cheap rows (trivial implementation, scout, style review, docs) are back in price order on OpenRouter: DeepSeek V4.1
+  Flash first, Mistral 5 Flash after Haiku. Muse Ember 1.1 (`meta/muse-ember-1.1`) joins them, ahead of Haiku.
+
 ## 0.32.2 - 2026-12-24
 
 ### Changed
