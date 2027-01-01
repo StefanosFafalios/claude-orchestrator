@@ -376,6 +376,32 @@ def test_research_on_codex_sets_search(repo, write_config, monkeypatch, tmp_path
     assert "search=1 sandbox=read-only" in step(repo, role="research")["answer"]
 
 
+def research(*argv):
+    return call("step", "--role", "research", "--task-route", "standard", "--task-id", "t1", *argv)
+
+
+def test_claude_research_brief_holds_the_query(repo, write_config):
+    code, raw = research("--query", "what changed in v2")
+    out = json.loads(raw)
+    assert (code, out["status"], out["engine"]) == (0, "agent", "claude")
+    assert Path(out["log_dir"], "brief.md").read_text() == "Research question: what changed in v2\n"
+    out = step(repo, "--query", "what changed in v2", role="research")
+    assert Path(out["log_dir"], "brief.md").read_text() == "add a parser\nResearch question: what changed in v2\n"
+
+
+def test_research_without_brief_or_query_exits_2(repo, write_config):
+    assert research()[0] == 2
+    assert research("--query", "  \n ", "--brief", " ")[0] == 2
+
+
+def test_research_handoff_needs_no_brief_or_query(repo, write_config):
+    (repo / "handoff.md").write_text("notes")
+    code, raw = research("--handoff", str(repo / "handoff.md"))
+    assert code == 0 and json.loads(raw)["status"] == "agent"
+    code, raw = research("--limited-engine", "codex", "--completed", "read the docs", "--remaining", "check v2")
+    assert code == 0 and json.loads(raw)["status"] == "agent"
+
+
 def test_codex_answer_without_last_message_keeps_the_end(repo, write_config, monkeypatch):
     write_config(CODEX_ROW)
     monkeypatch.setenv("FAKE_CODEX", "say")

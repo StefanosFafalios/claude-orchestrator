@@ -339,6 +339,9 @@ def step(args: argparse.Namespace) -> dict:
     brief = redact(write_handoff.read_arg(args.brief)) if args.brief else ""
     tried = list(args.exclude_engine or ())
     query = redact(write_handoff.read_arg(args.query)) if args.query else ""
+    if (args.role == "research" and not (args.handoff or args.limited_engine)
+            and not (brief.strip() or query.strip())):
+        raise ConfigError("research needs --brief or --query")
     if args.role == "research" and not query:
         tried.append("openrouter")  # OpenRouter research sends only a generic query, never the task text
     events: list = []
@@ -375,6 +378,8 @@ def step(args: argparse.Namespace) -> dict:
                 prompt = (f"Read the orchestration handoff at {handoff}. Complete only its \"Remaining work\". "
                           "Do not redo anything listed under \"Do not redo\". Follow its constraints and output contract.")
             else:
+                if args.role == "research" and query:
+                    brief = (f"{brief}\n" if brief else "") + f"Research question: {query}\n"
                 prompt = f"Read {_write(log_dir / 'brief.md', brief)} and do what it asks."
             return dict(result, status="agent", agent=f"{PLUGIN}:{AGENTS[args.role]}", prompt=prompt)
         engine = routed["engine"]
