@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.5 - 2027-01-01
+
+### Fixed
+- A research step that takes over from a handoff now gets the `--query` question. Codex keeps web search on, and
+  OpenRouter receives only the query, never the handoff text.
+
 ## 0.32.4 - 2027-01-01
 
 ### Fixed
