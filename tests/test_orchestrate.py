@@ -365,6 +365,7 @@ def test_research_without_query_never_goes_to_openrouter(repo, write_config, mon
     write_config(review_row(["sonar"], role="research", engines={"openrouter": True}))
     (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
     assert step(repo, role="research")["status"] == "blocked"
+    assert step(repo, "--query", " \n", role="research")["status"] == "blocked"
 
 
 def test_research_on_codex_sets_search(repo, write_config, monkeypatch, tmp_path):
@@ -400,6 +401,77 @@ def test_research_handoff_needs_no_brief_or_query(repo, write_config):
     assert code == 0 and json.loads(raw)["status"] == "agent"
     code, raw = research("--limited-engine", "codex", "--completed", "read the docs", "--remaining", "check v2")
     assert code == 0 and json.loads(raw)["status"] == "agent"
+
+
+def handoff_research(repo, write_config, monkeypatch, models):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    write_config(review_row(models, role="research", engines={"openrouter": True}))
+    (repo / ".claude" / "engine-state.json").write_text(json.dumps({"openrouter_approvals": {"t1": now_iso()}}))
+    (repo / "handoff.md").write_text("HANDOFF-NOTES")
+    (repo / "r.txt").write_text("REMAINING-WORK")
+
+
+def fake_search_codex(monkeypatch, tmp_path):
+    fake = tmp_path / "codex.sh"
+    fake.write_text('#!/bin/sh\necho "search=$CODEX_SEARCH"\n')
+    fake.chmod(0o755)
+    monkeypatch.setitem(orchestrate.WRAPPERS, "codex", [str(fake)])
+
+
+def limited(repo, engine, *argv):
+    code, raw = research("--limited-engine", engine, "--completed", "read docs", "--remaining", f"@{repo / 'r.txt'}", *argv)
+    assert code == 0, raw
+    return json.loads(raw)
+
+
+def test_claude_research_takeover_is_pointed_at_the_query(repo, write_config, monkeypatch):
+    handoff_research(repo, write_config, monkeypatch, ["sonnet"])
+    out = limited(repo, "codex", "--query", "what changed in v2")
+    query_file = Path(out["log_dir"], "query.txt")
+    assert out["engine"] == "claude" and str(query_file) in out["prompt"] and out["handoff"] in out["prompt"]
+    assert query_file.read_text() == "what changed in v2"
+    assert "REMAINING-WORK" in Path(out["handoff"]).read_text()
+
+
+def test_codex_research_handoff_keeps_search_and_query(repo, write_config, monkeypatch, tmp_path):
+    handoff_research(repo, write_config, monkeypatch, ["gpt-6.1-terra"])
+    fake_search_codex(monkeypatch, tmp_path)
+    code, raw = research("--handoff", "handoff.md", "--query", "what changed in v2")
+    out = json.loads(raw)
+    assert code == 0 and "search=1" in out["answer"]
+    prompt = Path(out["log_dir"], "prompt.md").read_text()
+    assert "HANDOFF-NOTES" in prompt and "what changed in v2" in prompt
+    assert (repo / "handoff.md").read_text() == "HANDOFF-NOTES"
+
+
+def test_codex_research_takeover_gets_query_and_remaining_work(repo, write_config, monkeypatch, tmp_path):
+    handoff_research(repo, write_config, monkeypatch, ["gpt-6.1-terra"])
+    fake_search_codex(monkeypatch, tmp_path)
+    out = limited(repo, "claude", "--query", "what changed in v2")
+    assert out["engine"] == "codex" and "search=1" in out["answer"]
+    prompt = Path(out["log_dir"], "prompt.md").read_text()
+    assert "REMAINING-WORK" in prompt and "what changed in v2" in prompt
+
+
+def test_openrouter_research_handoff_sends_only_the_query(repo, write_config, monkeypatch, fake_openrouter):
+    handoff_research(repo, write_config, monkeypatch, ["sonar"])
+    fake_openrouter.chat_body = fake_openrouter.answer("ok")
+    code, raw = research("--handoff", str(repo / "handoff.md"), "--query", "what changed in v2")
+    assert code == 0 and json.loads(raw)["status"] == "done", raw
+    body = fake_openrouter.chat_requests[0]["body"]
+    assert "what changed in v2" in body and "HANDOFF-NOTES" not in body
+
+
+def test_research_handoff_falling_back_to_openrouter_sends_only_the_query(repo, write_config, monkeypatch,
+                                                                          fake_openrouter):
+    handoff_research(repo, write_config, monkeypatch, ["gpt-6.1-terra", "sonar"])
+    monkeypatch.setenv("FAKE_CODEX", "limit")
+    fake_openrouter.chat_body = fake_openrouter.answer("ok")
+    code, raw = research("--handoff", "handoff.md", "--query", "what changed in v2")
+    out = json.loads(raw)
+    assert code == 0 and (out["status"], out["engine"]) == ("done", "openrouter"), raw
+    body = fake_openrouter.chat_requests[0]["body"]
+    assert "what changed in v2" in body and "HANDOFF-NOTES" not in body
 
 
 def test_codex_answer_without_last_message_keeps_the_end(repo, write_config, monkeypatch):
